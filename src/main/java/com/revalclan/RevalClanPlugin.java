@@ -8,6 +8,8 @@ import com.revalclan.collectionlog.SyncGuide;
 import com.revalclan.collectionlog.SyncGuideOverlay;
 import com.revalclan.events.RegistrationMarks;
 import com.revalclan.events.RegistrationMarksOverlay;
+import com.revalclan.npc.RevalNpcManager;
+import com.revalclan.npc.RevalNpcOverlay;
 import com.revalclan.playercards.PlayerCardManager;
 import com.revalclan.playercards.PlayerCardOverlay;
 import com.revalclan.teams.ClanTeamColors;
@@ -76,6 +78,8 @@ public class RevalClanPlugin extends Plugin {
 	@Inject	private RegistrationMarks registrationMarks;
 	@Inject	private RegistrationMarksOverlay registrationMarksOverlay;
 	@Inject	private PlayerCardManager playerCardManager;
+	@Inject	private RevalNpcManager revalNpcManager;
+	@Inject	private RevalNpcOverlay revalNpcOverlay;
 	@Inject	private PlayerCardOverlay playerCardOverlay;
 	@Inject	private OverlayManager overlayManager;
 	@Inject	private ClanRankIconResolver rankIconResolver;
@@ -200,6 +204,9 @@ public class RevalClanPlugin extends Plugin {
 		overlayManager.add(registrationMarksOverlay);
 		eventBus.register(playerCardManager);
 		overlayManager.add(playerCardOverlay);
+		eventBus.register(revalNpcManager);
+		revalNpcManager.startUp();
+		overlayManager.add(revalNpcOverlay);
 
 		// Initialize and add the side panel
 		try {
@@ -254,6 +261,9 @@ public class RevalClanPlugin extends Plugin {
 		eventBus.unregister(playerCardManager);
 		playerCardManager.shutDown();
 		overlayManager.remove(playerCardOverlay);
+		eventBus.unregister(revalNpcManager);
+		revalNpcManager.shutDown();
+		overlayManager.remove(revalNpcOverlay);
 
 		// In-memory only — the persisted copy replays at the next startUp/login
 		sessionTracker.reset();

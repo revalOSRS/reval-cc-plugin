@@ -148,4 +148,96 @@ public interface RevalClanConfig extends Config {
 	default boolean notifyLeagues() {
 		return true;
 	}
+
+	// ── Clan NPC (prototype) ───────────────────────────────────────────
+	/**
+	 * A client-side NPC: a model parked on a tile, visible only to clanmates
+	 * running this plugin. It exists nowhere on the server, so it has no
+	 * hitbox, blocks nothing and nobody else can see it.
+	 */
+	@ConfigSection(
+		name = "Clan NPC (prototype)",
+		description = "A fake, client-side clan NPC standing in the Grand Exchange",
+		position = 4,
+		closedByDefault = true
+	)
+	String clanNpcSection = "clanNpcSection";
+
+	@ConfigItem(
+		keyName = "npcEnabled",
+		name = "Show the clan NPC",
+		description = "Spawn the Reval Slayer Master. Only you and other plugin users see him",
+		section = clanNpcSection,
+		position = 0
+	)
+	default boolean npcEnabled() {
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "npcLocation",
+		name = "Tile",
+		description = "Where he stands, as x,y,plane. '::revalnpc here' fills this in from your own tile",
+		section = clanNpcSection,
+		position = 1
+	)
+	default String npcLocation() {
+		return "3164,3483,0";
+	}
+
+	@ConfigItem(
+		keyName = "npcBaseId",
+		name = "Base NPC id",
+		description = "Whose appearance he borrows from the cache (default: Duradel)",
+		section = clanNpcSection,
+		position = 2
+	)
+	default int npcBaseId() {
+		return net.runelite.api.gameval.NpcID.SLAYER_MASTER_5_DURADEL;
+	}
+
+	@ConfigItem(
+		keyName = "npcAnimation",
+		name = "Idle animation",
+		description = "Animation id to loop; 0 leaves the model in its default pose. "
+			+ "An animation from another framemap will distort the model",
+		section = clanNpcSection,
+		position = 3
+	)
+	default int npcAnimation() {
+		return net.runelite.api.gameval.AnimationID.HUMAN_READY;
+	}
+
+	@ConfigItem(
+		keyName = "npcChatter",
+		name = "Idle chatter",
+		description = "Let him say random things to passers-by",
+		section = clanNpcSection,
+		position = 4
+	)
+	default boolean npcChatter() {
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "npcChatterInChat",
+		name = "Chatter in the chatbox",
+		description = "Also put idle chatter in the chatbox, not just above his head",
+		section = clanNpcSection,
+		position = 5
+	)
+	default boolean npcChatterInChat() {
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "npcDebug",
+		name = "Show clickbox",
+		description = "Outline the area the mouse has to be in for him to be hoverable",
+		section = clanNpcSection,
+		position = 6
+	)
+	default boolean npcDebug() {
+		return false;
+	}
 }
