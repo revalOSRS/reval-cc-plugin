@@ -517,12 +517,12 @@ public class RevalNpcManager {
 					+ ", resting facing " + config.npcRestFacing());
 				break;
 			case "head":
-				if (args.length == 6) {
+				if (args.length == 5) {
 					try {
 						RevalNpcChathead.tune(Integer.parseInt(args[1]), Integer.parseInt(args[2]),
-							Integer.parseInt(args[3]), Integer.parseInt(args[4]), Integer.parseInt(args[5]));
+							Integer.parseInt(args[3]), Integer.parseInt(args[4]));
 					} catch (NumberFormatException e) {
-						message("::revalnpc head <x> <y> <width> <height> <zoom>");
+						message("::revalnpc head <x> <y> <size> <zoom>");
 						break;
 					}
 				}

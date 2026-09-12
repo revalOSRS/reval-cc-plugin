@@ -6,51 +6,51 @@ import net.runelite.api.widgets.WidgetModelType;
  * Which head a {@link NpcDialoguePanel} draws, and where it sits in the
  * chatbox.
  *
- * <p>The geometry is shared and tunable at runtime ({@code ::revalnpc head})
- * because the game's own dialogue layout lives in the cache, not the API -
- * these numbers were dialled in by eye.
+ * <p>The geometry is the game's own, measured off a live dialogue with
+ * {@code ::revalnpc probe}: a 32x32 box the model overflows, and a zoom that
+ * behaves as a camera distance - larger numbers render the head smaller. It
+ * stays tunable at runtime because the layout lives in the cache, not the API.
  */
 final class RevalNpcChathead {
-	private static int x = 8;
-	private static int y = 0;
-	private static int width = 100;
-	private static int height = 0;
-	// Bigger numbers render the head SMALLER: this is a camera distance, not a scale
-	private static int zoom = 1000;
+	/** How many variants each chathead animation family has. */
+	private static final int EMOTE_VARIANTS = 4;
+
+	private static int x = 35;
+	private static int y = 43;
+	private static int size = 32;
+	private static int zoom = 796;
 	private static int rotationX = 0;
 	private static int rotationY = 0;
 
 	private final int modelType;
 	private final int modelId;
-	private final int animationId;
+	private final int emote;
 
-	private RevalNpcChathead(int modelType, int modelId, int animationId) {
+	private RevalNpcChathead(int modelType, int modelId, int emote) {
 		this.modelType = modelType;
 		this.modelId = modelId;
-		this.animationId = animationId;
+		this.emote = emote;
 	}
 
 	/** The NPC's own chathead, recoloured by the cache the way the game draws it. */
-	static RevalNpcChathead ofNpc(int npcId, int animationId) {
-		return new RevalNpcChathead(WidgetModelType.NPC_CHATHEAD, npcId, animationId);
+	static RevalNpcChathead ofNpc(int npcId, int emote) {
+		return new RevalNpcChathead(WidgetModelType.NPC_CHATHEAD, npcId, emote);
 	}
 
 	/** Your own head, for the replies you pick. */
-	static RevalNpcChathead ofLocalPlayer(int animationId) {
-		return new RevalNpcChathead(WidgetModelType.LOCAL_PLAYER_CHATHEAD, 0, animationId);
+	static RevalNpcChathead ofLocalPlayer(int emote) {
+		return new RevalNpcChathead(WidgetModelType.LOCAL_PLAYER_CHATHEAD, 0, emote);
 	}
 
-	/** {@code newHeight} of 0 means "as tall as the chatbox", which centres the head. */
-	static void tune(int newX, int newY, int newWidth, int newHeight, int newZoom) {
+	static void tune(int newX, int newY, int newSize, int newZoom) {
 		x = newX;
 		y = newY;
-		width = newWidth;
-		height = newHeight;
+		size = newSize;
 		zoom = newZoom;
 	}
 
 	static String describe() {
-		return "x=" + x + " y=" + y + " w=" + width + " h=" + height + " zoom=" + zoom;
+		return "x=" + x + " y=" + y + " size=" + size + " zoom=" + zoom;
 	}
 
 	int getModelType() {
@@ -61,9 +61,16 @@ final class RevalNpcChathead {
 		return modelId;
 	}
 
-	/** The chathead animation to play while this page is up. */
-	int getAnimationId() {
-		return animationId;
+	/**
+	 * Chathead animations come as one variant per line of dialogue - the first
+	 * id of a family is the one-line version, and the game picks the variant
+	 * matching the number of lines so the mouth stops when the text does.
+	 */
+	int getAnimationFor(int lineCount) {
+		if (emote <= 0) {
+			return -1;
+		}
+		return emote + Math.max(0, Math.min(lineCount, EMOTE_VARIANTS) - 1);
 	}
 
 	int getX() {
@@ -74,12 +81,8 @@ final class RevalNpcChathead {
 		return y;
 	}
 
-	int getWidth() {
-		return width;
-	}
-
-	int getHeight() {
-		return height;
+	int getSize() {
+		return size;
 	}
 
 	int getZoom() {

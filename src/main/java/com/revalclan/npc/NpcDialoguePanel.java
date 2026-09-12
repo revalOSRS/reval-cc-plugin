@@ -5,9 +5,7 @@ import net.runelite.api.FontID;
 import net.runelite.api.FontTypeFace;
 import net.runelite.api.widgets.JavaScriptCallback;
 import net.runelite.api.widgets.Widget;
-import net.runelite.api.widgets.WidgetModelType;
 import net.runelite.api.widgets.WidgetPositionMode;
-import net.runelite.api.widgets.WidgetSizeMode;
 import net.runelite.api.widgets.WidgetTextAlignment;
 import net.runelite.api.widgets.WidgetType;
 import net.runelite.client.game.chatbox.ChatboxInput;
@@ -26,34 +24,36 @@ import java.util.List;
  * speaker's name, the line, and "Click here to continue".
  *
  * <p>The real dialogue interface is opened by the server, so this builds the
- * same thing out of widgets in the chatbox message layer -
- * {@link ChatboxPanelManager} owns the layer, exactly as it does for RuneLite's
- * own text panels. Clicking the chatbox or pressing space/enter continues;
- * escape ends the conversation.
+ * same thing out of widgets in the chatbox message layer. That layer is the
+ * very component the game's own dialogue opens into, so the geometry below is
+ * the game's own, measured off a live dialogue with {@code ::revalnpc probe}.
+ *
+ * <p>Clicking the chatbox or pressing space/enter continues; escape ends it.
  */
 class NpcDialoguePanel extends ChatboxInput implements KeyListener, MouseListener {
-	/** Dialogue colours: maroon speaker name, black speech, blue prompt. */
+	// Geometry, fonts and colours as measured on a real chat-left dialogue
+	private static final int TEXT_LEFT = 96;
+	private static final int TEXT_WIDTH = 380;
+	private static final int ROW_HEIGHT = 17;
+
+	private static final int NAME_TOP = 0;
+	private static final int BODY_TOP = 16;
+	private static final int BODY_HEIGHT = 67;
+	private static final int BODY_LINE_HEIGHT = 28;
+	private static final int CONTINUE_TOP = 80;
+
 	private static final int NAME_COLOR = 0x800000;
 	private static final int TEXT_COLOR = 0x000000;
-	private static final int CONTINUE_COLOR = 0x0000BF;
+	private static final int CONTINUE_COLOR = 0x0000FF;
 
-	private static final int LINE_HEIGHT = 16;
-	private static final int MAX_LINES = 4;
-
-	/**
-	 * Vertical rhythm read off the game's own dialogue: the name sits near the
-	 * top, the lines start below it 20px apart, and the prompt takes the row
-	 * straight after the last line - not the bottom of the box.
-	 */
-	private static final int NAME_TOP = 10;
-	private static final int TEXT_TOP = 34;
-	private static final int LINE_SPACING = 20;
-
-	/** Gap kept between the text column and the right edge of the chatbox. */
-	private static final int RIGHT_MARGIN = 12;
-
-	/** "Click here to continue" goes white under the mouse, like the game's. */
+	/** The game turns the prompt white under the cursor. */
 	private static final int CONTINUE_HOVER_COLOR = 0xFFFFFF;
+
+	/** The game's dialogue font, for every row. */
+	private static final int DIALOGUE_FONT = FontID.QUILL_8;
+
+	/** Chathead animations come in one variant per line of dialogue, 1 to 4. */
+	private static final int MAX_LINES = 4;
 
 	private final Client client;
 	private final ChatboxPanelManager panelManager;
@@ -84,61 +84,56 @@ class NpcDialoguePanel extends ChatboxInput implements KeyListener, MouseListene
 			return;
 		}
 
+		Widget name = row(container, speaker, NAME_COLOR, NAME_TOP, ROW_HEIGHT);
+		name.setYTextAlignment(WidgetTextAlignment.TOP);
+		name.revalidate();
+
+		// The widget has to exist before its font can measure anything
+		List<String> lines = wrap(name.getFont(), text, TEXT_WIDTH);
+
+		// One widget holding every line, as the game does it: it centres the
+		// block vertically, so one line and four lines both sit right
+		Widget body = row(container, String.join("\n", lines), TEXT_COLOR, BODY_TOP, BODY_HEIGHT);
+		body.setYTextAlignment(WidgetTextAlignment.CENTER);
+		body.setLineHeight(BODY_LINE_HEIGHT);
+		body.revalidate();
+
+		Widget prompt = row(container, "Click here to continue", CONTINUE_COLOR, CONTINUE_TOP, ROW_HEIGHT);
+		prompt.setYTextAlignment(WidgetTextAlignment.TOP);
+		prompt.revalidate();
+		highlightOnHover(prompt);
+
+		buildHead(container, lines.size());
+	}
+
+	private void buildHead(Widget container, int lineCount) {
 		Widget model = container.createChild(-1, WidgetType.MODEL);
 		model.setModelType(head.getModelType());
 		model.setModelId(head.getModelId());
-		model.setAnimationId(head.getAnimationId());
+		model.setAnimationId(head.getAnimationFor(lineCount));
 		model.setModelZoom(head.getZoom());
 		model.setRotationX(head.getRotationX());
 		model.setRotationY(head.getRotationY());
 		model.setOriginalX(head.getX());
 		model.setOriginalY(head.getY());
-		model.setOriginalWidth(head.getWidth());
-		// A zero height means "as tall as the chatbox", which centres the head
-		// on the box the way the game's dialogue does
-		if (head.getHeight() > 0) {
-			model.setOriginalHeight(head.getHeight());
-		} else {
-			model.setHeightMode(WidgetSizeMode.MINUS);
-			model.setOriginalHeight(0);
-		}
+		model.setOriginalWidth(head.getSize());
+		model.setOriginalHeight(head.getSize());
 		model.revalidate();
-
-		// The text column runs from the head to the right margin. Without an
-		// explicit width these widgets are as wide as the whole chatbox and
-		// centre their text off to the right of where it belongs.
-		int textLeft = head.getX() + head.getWidth() + 12;
-		int inset = textLeft + RIGHT_MARGIN;
-
-		Widget name = text(container, speaker, NAME_COLOR, FontID.BOLD_12);
-		column(name, textLeft, inset, NAME_TOP);
-
-		// The widget has to exist before its font can measure anything
-		int available = Math.max(120, container.getWidth() - inset);
-		List<String> lines = wrap(name.getFont(), text, available);
-
-		int y = TEXT_TOP;
-		for (String line : lines) {
-			Widget row = text(container, line, TEXT_COLOR, FontID.QUILL_8);
-			column(row, textLeft, inset, y);
-			y += LINE_SPACING;
-		}
-
-		Widget prompt = text(container, "Click here to continue", CONTINUE_COLOR, FontID.QUILL_8);
-		column(prompt, textLeft, inset, y);
-		highlightOnHover(prompt);
 	}
 
-	/** Places a line in the text column, {@code top} from the widget's edge. */
-	private void column(Widget widget, int left, int inset, int top) {
-		widget.setOriginalX(left);
-		widget.setOriginalY(top);
-		widget.setOriginalHeight(LINE_HEIGHT);
-		// MINUS: width = chatbox width - inset, so the column ends at the margin
-		widget.setWidthMode(WidgetSizeMode.MINUS);
-		widget.setOriginalWidth(inset);
+	private Widget row(Widget container, String value, int color, int top, int height) {
+		Widget widget = container.createChild(-1, WidgetType.TEXT);
+		widget.setText(value);
+		widget.setTextColor(color);
+		widget.setFontId(DIALOGUE_FONT);
 		widget.setXTextAlignment(WidgetTextAlignment.CENTER);
-		widget.revalidate();
+		widget.setXPositionMode(WidgetPositionMode.ABSOLUTE_LEFT);
+		widget.setYPositionMode(WidgetPositionMode.ABSOLUTE_TOP);
+		widget.setOriginalX(TEXT_LEFT);
+		widget.setOriginalY(top);
+		widget.setOriginalWidth(TEXT_WIDTH);
+		widget.setOriginalHeight(height);
+		return widget;
 	}
 
 	/** The game turns the prompt white under the cursor and calls it "Continue". */
@@ -149,17 +144,6 @@ class NpcDialoguePanel extends ChatboxInput implements KeyListener, MouseListene
 		prompt.setOnMouseOverListener((JavaScriptCallback) ev -> prompt.setTextColor(CONTINUE_HOVER_COLOR));
 		prompt.setOnMouseLeaveListener((JavaScriptCallback) ev -> prompt.setTextColor(CONTINUE_COLOR));
 		prompt.setOnOpListener((JavaScriptCallback) ev -> advance());
-	}
-
-	private Widget text(Widget container, String value, int color, int fontId) {
-		Widget widget = container.createChild(-1, WidgetType.TEXT);
-		widget.setText(value);
-		widget.setTextColor(color);
-		widget.setFontId(fontId);
-		widget.setYTextAlignment(WidgetTextAlignment.CENTER);
-		widget.setXPositionMode(WidgetPositionMode.ABSOLUTE_LEFT);
-		widget.setYPositionMode(WidgetPositionMode.ABSOLUTE_TOP);
-		return widget;
 	}
 
 	/** Greedy wrap measured with the game font the line will be drawn in. */
