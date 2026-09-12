@@ -63,11 +63,18 @@ class NpcDialoguePanel extends ChatboxInput implements KeyListener, MouseListene
 	private final Runnable onContinue;
 	private final Runnable onAbort;
 
+	/** Your own lines put the head on the right, as the game's do. */
+	private final boolean mirrored;
+
+	/** Width of the message layer, so the mirrored side can be measured off it. */
+	private int layerWidth;
+
 	/** Guards against a click and a keypress both advancing the same page. */
 	private boolean consumed;
 
 	NpcDialoguePanel(Client client, ChatboxPanelManager panelManager, RevalNpcChathead head,
-					 String speaker, String text, Runnable onContinue, Runnable onAbort) {
+					 String speaker, String text, boolean mirrored, Runnable onContinue, Runnable onAbort) {
+		this.mirrored = mirrored;
 		this.client = client;
 		this.panelManager = panelManager;
 		this.head = head;
@@ -83,6 +90,7 @@ class NpcDialoguePanel extends ChatboxInput implements KeyListener, MouseListene
 		if (container == null) {
 			return;
 		}
+		layerWidth = container.getWidth();
 
 		Widget name = row(container, speaker, NAME_COLOR, NAME_TOP, ROW_HEIGHT);
 		name.setYTextAlignment(WidgetTextAlignment.TOP);
@@ -114,7 +122,7 @@ class NpcDialoguePanel extends ChatboxInput implements KeyListener, MouseListene
 		model.setModelZoom(head.getZoom());
 		model.setRotationX(head.getRotationX());
 		model.setRotationY(head.getRotationY());
-		model.setOriginalX(head.getX());
+		model.setOriginalX(flip(head.getX(), head.getSize()));
 		model.setOriginalY(head.getY());
 		model.setOriginalWidth(head.getSize());
 		model.setOriginalHeight(head.getSize());
@@ -129,11 +137,22 @@ class NpcDialoguePanel extends ChatboxInput implements KeyListener, MouseListene
 		widget.setXTextAlignment(WidgetTextAlignment.CENTER);
 		widget.setXPositionMode(WidgetPositionMode.ABSOLUTE_LEFT);
 		widget.setYPositionMode(WidgetPositionMode.ABSOLUTE_TOP);
-		widget.setOriginalX(TEXT_LEFT);
+		widget.setOriginalX(flip(TEXT_LEFT, TEXT_WIDTH));
 		widget.setOriginalY(top);
 		widget.setOriginalWidth(TEXT_WIDTH);
 		widget.setOriginalHeight(height);
 		return widget;
+	}
+
+	/**
+	 * Mirrors an x offset to the other side of the chatbox for your own lines,
+	 * so the head sits right and the text sits left.
+	 */
+	private int flip(int x, int width) {
+		if (!mirrored || layerWidth <= 0) {
+			return x;
+		}
+		return layerWidth - x - width;
 	}
 
 	/** The game turns the prompt white under the cursor and calls it "Continue". */

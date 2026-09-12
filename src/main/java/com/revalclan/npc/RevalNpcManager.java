@@ -91,8 +91,9 @@ public class RevalNpcManager {
 	/** Where you stood when the conversation opened; stepping off it ends it. */
 	private WorldPoint dialogueTile;
 
-	/** Set by '::revalnpc probe': measure the next real dialogue that opens. */
-	private boolean probeArmed;
+	/** Set by '::revalnpc probe': measure the next real dialogues that open. */
+	private boolean probeLeftPending;
+	private boolean probeRightPending;
 
 	@Inject
 	public RevalNpcManager(Client client, ClientThread clientThread, ConfigManager configManager,
@@ -226,12 +227,12 @@ public class RevalNpcManager {
 	public void onClientTick(ClientTick event) {
 		if (!config.npcEnabled() || !npc.isActive()) {
 			hovered = false;
-			if (probeArmed) {
+			if (probeLeftPending || probeRightPending) {
 				probeRealDialogue();
 			}
 			return;
 		}
-		if (probeArmed) {
+		if (probeLeftPending || probeRightPending) {
 			probeRealDialogue();
 		}
 		npc.turn(TURN_STEP);
@@ -363,7 +364,8 @@ public class RevalNpcManager {
 		if (line != null) {
 			say(line);
 			int emote = currentNode != null ? currentNode.getEmote() : 0;
-			openPage(RevalNpcChathead.ofNpc(config.npcBaseId(), emote), RevalNpcScript.NAME, line, this::nextPage);
+			openPage(RevalNpcChathead.ofNpc(config.npcBaseId(), emote), RevalNpcScript.NAME, line, false,
+				this::nextPage);
 			return;
 		}
 		if (currentNode == null || currentNode.getOptions().isEmpty()) {
@@ -386,13 +388,16 @@ public class RevalNpcManager {
 	private void choose(RevalNpcScript.Option option) {
 		Player local = client.getLocalPlayer();
 		String name = local != null && local.getName() != null ? local.getName() : "You";
-		openPage(RevalNpcChathead.ofLocalPlayer(RevalNpcScript.PLAYER_EMOTE), name, option.getLabel(),
+		// Your own lines are the right-hand dialogue in the game, head and all
+		openPage(RevalNpcChathead.ofLocalPlayer(RevalNpcScript.PLAYER_EMOTE), name, option.getLabel(), true,
 			() -> playNode(option.getNext()));
 	}
 
-	private void openPage(RevalNpcChathead head, String speaker, String text, Runnable onContinue) {
+	private void openPage(RevalNpcChathead head, String speaker, String text, boolean mirrored,
+						  Runnable onContinue) {
 		inDialogue = true;
 		chatboxPanelManager.openInput(new NpcDialoguePanel(client, chatboxPanelManager, head, speaker, text,
+			mirrored,
 			() -> clientThread.invoke(onContinue),
 			() -> clientThread.invoke(this::endDialogue)));
 	}
@@ -431,50 +436,68 @@ public class RevalNpcManager {
 	}
 
 	/**
-	 * Measures a real NPC dialogue and reports its geometry, so our copy can be
+	 * Measures a real dialogue and reports its geometry, so our copy can be
 	 * built from the game's numbers instead of guesses - the layout lives in
 	 * the cache, which the API cannot read, but an open interface can be
 	 * measured.
 	 *
-	 * <p>It has to wait for a dialogue rather than read one on demand: while a
+	 * <p>Everything is reported as an offset inside the chatbox message layer,
+	 * because that is the component our own widgets are children of. The
+	 * interface's own relative coordinates are relative to a wrapper inside
+	 * that layer, so they do not carry over directly.
+	 *
+	 * <p>It waits for a dialogue rather than reading one on demand: while a
 	 * dialogue is open the chatbox belongs to it, so the command that starts
 	 * this cannot be typed at the same time.
 	 */
 	private void probeRealDialogue() {
-		if (!probe("chat-left", InterfaceID.ChatLeft.HEAD, InterfaceID.ChatLeft.NAME,
-			InterfaceID.ChatLeft.TEXT, InterfaceID.ChatLeft.CONTINUE)
-			&& !probe("chat-right", InterfaceID.ChatRight.HEAD, InterfaceID.ChatRight.NAME,
-			InterfaceID.ChatRight.TEXT, InterfaceID.ChatRight.CONTINUE)) {
+		Widget layer = client.getWidget(InterfaceID.Chatbox.MES_LAYER);
+		if (layer == null || layer.getBounds() == null) {
 			return;
 		}
-		probeArmed = false;
+		if (probeLeftPending && probe(layer, "chat-left", InterfaceID.ChatLeft.HEAD, InterfaceID.ChatLeft.NAME,
+			InterfaceID.ChatLeft.TEXT, InterfaceID.ChatLeft.CONTINUE)) {
+			probeLeftPending = false;
+			if (probeRightPending) {
+				message("Reval NPC: now pick a dialogue option, so your own head shows");
+			}
+		}
+		if (probeRightPending && probe(layer, "chat-right", InterfaceID.ChatRight.HEAD, InterfaceID.ChatRight.NAME,
+			InterfaceID.ChatRight.TEXT, InterfaceID.ChatRight.CONTINUE)) {
+			probeRightPending = false;
+		}
+		if (!probeLeftPending && !probeRightPending) {
+			message("Reval NPC: both dialogue sides measured");
+		}
 	}
 
-	private boolean probe(String label, int head, int name, int text, int cont) {
+	private boolean probe(Widget layer, String label, int head, int name, int text, int cont) {
 		Widget headWidget = client.getWidget(head);
-		if (headWidget == null || headWidget.isHidden()) {
+		if (headWidget == null || headWidget.isHidden() || headWidget.getBounds() == null) {
 			return false;
 		}
-		report(label + " container", client.getWidget(InterfaceID.Chatbox.MES_LAYER));
-		report(label + " head", headWidget);
-		report(label + " name", client.getWidget(name));
-		report(label + " text", client.getWidget(text));
-		report(label + " continue", client.getWidget(cont));
+		report(layer, label + " layer", layer);
+		report(layer, label + " head", headWidget);
+		report(layer, label + " name", client.getWidget(name));
+		report(layer, label + " text", client.getWidget(text));
+		report(layer, label + " continue", client.getWidget(cont));
 		return true;
 	}
 
 	/** Goes to the log as well as the chatbox - the chatbox is busy right now. */
-	private void report(String label, Widget widget) {
-		if (widget == null) {
+	private void report(Widget layer, String label, Widget widget) {
+		if (widget == null || widget.getBounds() == null) {
 			return;
 		}
-		String line = label + ": x=" + widget.getRelativeX() + " y=" + widget.getRelativeY()
-			+ " w=" + widget.getWidth() + " h=" + widget.getHeight()
+		java.awt.Rectangle bounds = widget.getBounds();
+		java.awt.Rectangle layerBounds = layer.getBounds();
+		String line = label + ": inLayer x=" + (bounds.x - layerBounds.x) + " y=" + (bounds.y - layerBounds.y)
+			+ " w=" + bounds.width + " h=" + bounds.height
+			+ " | rel x=" + widget.getRelativeX() + " y=" + widget.getRelativeY()
 			+ " zoom=" + widget.getModelZoom() + " anim=" + widget.getAnimationId()
 			+ " font=" + widget.getFontId() + " colour=" + Integer.toHexString(widget.getTextColor())
 			+ " align=" + widget.getXTextAlignment() + "/" + widget.getYTextAlignment()
-			+ " lineHeight=" + widget.getLineHeight()
-			+ (widget.getText() == null || widget.getText().isEmpty() ? "" : " text='" + widget.getText() + "'");
+			+ " lineHeight=" + widget.getLineHeight();
 		log.info("NPC probe {}", line);
 		message(line);
 	}
@@ -529,8 +552,9 @@ public class RevalNpcManager {
 				message("Chathead " + RevalNpcChathead.describe());
 				break;
 			case "probe":
-				probeArmed = true;
-				message("Reval NPC: talk to any real NPC now - the next dialogue that opens gets measured");
+				probeLeftPending = true;
+				probeRightPending = true;
+				message("Reval NPC: talk to a real NPC now, then pick one of its options - both get measured");
 				break;
 			case "talk":
 				startDialogue();
