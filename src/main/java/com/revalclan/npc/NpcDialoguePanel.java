@@ -40,6 +40,15 @@ class NpcDialoguePanel extends ChatboxInput implements KeyListener, MouseListene
 	private static final int LINE_HEIGHT = 16;
 	private static final int MAX_LINES = 4;
 
+	/**
+	 * Vertical rhythm read off the game's own dialogue: the name sits near the
+	 * top, the lines start below it 20px apart, and the prompt takes the row
+	 * straight after the last line - not the bottom of the box.
+	 */
+	private static final int NAME_TOP = 10;
+	private static final int TEXT_TOP = 34;
+	private static final int LINE_SPACING = 20;
+
 	/** Gap kept between the text column and the right edge of the chatbox. */
 	private static final int RIGHT_MARGIN = 12;
 
@@ -102,22 +111,21 @@ class NpcDialoguePanel extends ChatboxInput implements KeyListener, MouseListene
 		int inset = textLeft + RIGHT_MARGIN;
 
 		Widget name = text(container, speaker, NAME_COLOR, FontID.BOLD_12);
-		column(name, textLeft, inset, 10);
+		column(name, textLeft, inset, NAME_TOP);
 
 		// The widget has to exist before its font can measure anything
 		int available = Math.max(120, container.getWidth() - inset);
 		List<String> lines = wrap(name.getFont(), text, available);
 
-		int y = 10 + LINE_HEIGHT + 6;
+		int y = TEXT_TOP;
 		for (String line : lines) {
 			Widget row = text(container, line, TEXT_COLOR, FontID.QUILL_8);
 			column(row, textLeft, inset, y);
-			y += LINE_HEIGHT;
+			y += LINE_SPACING;
 		}
 
 		Widget prompt = text(container, "Click here to continue", CONTINUE_COLOR, FontID.QUILL_8);
-		prompt.setYPositionMode(WidgetPositionMode.ABSOLUTE_BOTTOM);
-		column(prompt, textLeft, inset, 6);
+		column(prompt, textLeft, inset, y);
 		highlightOnHover(prompt);
 	}
 

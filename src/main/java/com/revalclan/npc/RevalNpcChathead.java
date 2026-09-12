@@ -12,10 +12,10 @@ import net.runelite.api.widgets.WidgetModelType;
  */
 final class RevalNpcChathead {
 	private static int x = 8;
-	private static int y = 0;
+	private static int y = 21;
 	private static int width = 100;
 	private static int height = 0;
-	private static int zoom = 1400;
+	private static int zoom = 1900;
 	private static int rotationX = 0;
 	private static int rotationY = 0;
 

@@ -15,6 +15,8 @@ import net.runelite.api.events.CommandExecuted;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.PostMenuSort;
+import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.events.ConfigChanged;
@@ -419,6 +421,39 @@ public class RevalNpcManager {
 		return speech;
 	}
 
+	/**
+	 * Dumps the geometry of a real NPC dialogue while one is open, so our copy
+	 * can be built from the game's numbers instead of from guesses. The layout
+	 * lives in the cache, which the API cannot read directly - but an open
+	 * interface can be measured.
+	 */
+	private void probeRealDialogue() {
+		boolean any = false;
+		any |= probe("container", InterfaceID.Chatbox.MES_LAYER);
+		any |= probe("head", InterfaceID.ChatLeft.HEAD);
+		any |= probe("name", InterfaceID.ChatLeft.NAME);
+		any |= probe("text", InterfaceID.ChatLeft.TEXT);
+		any |= probe("continue", InterfaceID.ChatLeft.CONTINUE);
+		if (!any) {
+			message("Reval NPC: talk to a real NPC first, then run ::revalnpc probe while its dialogue is open");
+		}
+	}
+
+	private boolean probe(String label, int componentId) {
+		Widget widget = client.getWidget(componentId);
+		if (widget == null || widget.isHidden()) {
+			return false;
+		}
+		message(label + ": x=" + widget.getRelativeX() + " y=" + widget.getRelativeY()
+			+ " w=" + widget.getWidth() + " h=" + widget.getHeight()
+			+ " zoom=" + widget.getModelZoom() + " anim=" + widget.getAnimationId()
+			+ " font=" + widget.getFontId() + " colour=" + Integer.toHexString(widget.getTextColor())
+			+ " align=" + widget.getXTextAlignment() + "/" + widget.getYTextAlignment()
+			+ " lineHeight=" + widget.getLineHeight()
+			+ (widget.getText() == null || widget.getText().isEmpty() ? "" : " text='" + widget.getText() + "'"));
+		return true;
+	}
+
 	// ── ::revalnpc ─────────────────────────────────────────────────────
 
 	@Subscribe
@@ -468,6 +503,9 @@ public class RevalNpcManager {
 				}
 				message("Chathead " + RevalNpcChathead.describe());
 				break;
+			case "probe":
+				probeRealDialogue();
+				break;
 			case "talk":
 				startDialogue();
 				break;
@@ -480,7 +518,7 @@ public class RevalNpcManager {
 				message("Reval NPC " + action);
 				break;
 			default:
-				message("::revalnpc here | where | face | talk | say | head | on | off");
+				message("::revalnpc here | where | face | talk | say | head | probe | on | off");
 				break;
 		}
 	}
