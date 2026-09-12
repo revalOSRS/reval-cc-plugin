@@ -86,6 +86,9 @@ public class RevalNpcManager {
 	private RevalNpcScript.Node currentNode;
 	private boolean inDialogue;
 
+	/** Where you stood when the conversation opened; stepping off it ends it. */
+	private WorldPoint dialogueTile;
+
 	@Inject
 	public RevalNpcManager(Client client, ClientThread clientThread, ConfigManager configManager,
 						   RevalClanConfig config, ChatboxPanelManager chatboxPanelManager, RevalNpc npc) {
@@ -152,6 +155,10 @@ public class RevalNpcManager {
 		Player local = client.getLocalPlayer();
 		if (local == null) {
 			return;
+		}
+		// Walking away ends a conversation, the way every real dialogue does
+		if (inDialogue && dialogueTile != null && !dialogueTile.equals(local.getWorldLocation())) {
+			endDialogue();
 		}
 		aim(local);
 		tickChatter(local);
@@ -315,6 +322,7 @@ public class RevalNpcManager {
 		}
 		Player local = client.getLocalPlayer();
 		if (local != null) {
+			dialogueTile = local.getWorldLocation();
 			npc.faceTowards(local.getWorldLocation());
 		}
 		playNode(RevalNpcScript.ROOT);
@@ -343,7 +351,8 @@ public class RevalNpcManager {
 		String line = pendingLines.poll();
 		if (line != null) {
 			say(line);
-			openPage(RevalNpcChathead.ofNpc(config.npcBaseId()), RevalNpcScript.NAME, line, this::nextPage);
+			int emote = currentNode != null ? currentNode.getEmote() : 0;
+			openPage(RevalNpcChathead.ofNpc(config.npcBaseId(), emote), RevalNpcScript.NAME, line, this::nextPage);
 			return;
 		}
 		if (currentNode == null || currentNode.getOptions().isEmpty()) {
@@ -366,7 +375,7 @@ public class RevalNpcManager {
 	private void choose(RevalNpcScript.Option option) {
 		Player local = client.getLocalPlayer();
 		String name = local != null && local.getName() != null ? local.getName() : "You";
-		openPage(RevalNpcChathead.ofLocalPlayer(), name, option.getLabel(),
+		openPage(RevalNpcChathead.ofLocalPlayer(RevalNpcScript.PLAYER_EMOTE), name, option.getLabel(),
 			() -> playNode(option.getNext()));
 	}
 
@@ -380,6 +389,7 @@ public class RevalNpcManager {
 	private void endDialogue() {
 		inDialogue = false;
 		currentNode = null;
+		dialogueTile = null;
 		pendingLines.clear();
 		if (chatboxPanelManager.getCurrentInput() != null) {
 			chatboxPanelManager.close();

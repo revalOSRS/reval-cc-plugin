@@ -11,32 +11,35 @@ import net.runelite.api.widgets.WidgetModelType;
  * these numbers were dialled in by eye.
  */
 final class RevalNpcChathead {
-	private static int x = 14;
-	private static int y = 8;
-	private static int width = 90;
-	private static int height = 90;
-	private static int zoom = 1100;
+	private static int x = 8;
+	private static int y = 0;
+	private static int width = 100;
+	private static int height = 0;
+	private static int zoom = 1400;
 	private static int rotationX = 0;
 	private static int rotationY = 0;
 
 	private final int modelType;
 	private final int modelId;
+	private final int animationId;
 
-	private RevalNpcChathead(int modelType, int modelId) {
+	private RevalNpcChathead(int modelType, int modelId, int animationId) {
 		this.modelType = modelType;
 		this.modelId = modelId;
+		this.animationId = animationId;
 	}
 
 	/** The NPC's own chathead, recoloured by the cache the way the game draws it. */
-	static RevalNpcChathead ofNpc(int npcId) {
-		return new RevalNpcChathead(WidgetModelType.NPC_CHATHEAD, npcId);
+	static RevalNpcChathead ofNpc(int npcId, int animationId) {
+		return new RevalNpcChathead(WidgetModelType.NPC_CHATHEAD, npcId, animationId);
 	}
 
 	/** Your own head, for the replies you pick. */
-	static RevalNpcChathead ofLocalPlayer() {
-		return new RevalNpcChathead(WidgetModelType.LOCAL_PLAYER_CHATHEAD, 0);
+	static RevalNpcChathead ofLocalPlayer(int animationId) {
+		return new RevalNpcChathead(WidgetModelType.LOCAL_PLAYER_CHATHEAD, 0, animationId);
 	}
 
+	/** {@code newHeight} of 0 means "as tall as the chatbox", which centres the head. */
 	static void tune(int newX, int newY, int newWidth, int newHeight, int newZoom) {
 		x = newX;
 		y = newY;
@@ -55,6 +58,11 @@ final class RevalNpcChathead {
 
 	int getModelId() {
 		return modelId;
+	}
+
+	/** The chathead animation to play while this page is up. */
+	int getAnimationId() {
+		return animationId;
 	}
 
 	int getX() {

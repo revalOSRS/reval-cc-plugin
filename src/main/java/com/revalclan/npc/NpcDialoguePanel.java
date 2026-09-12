@@ -3,6 +3,7 @@ package com.revalclan.npc;
 import net.runelite.api.Client;
 import net.runelite.api.FontID;
 import net.runelite.api.FontTypeFace;
+import net.runelite.api.widgets.JavaScriptCallback;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetModelType;
 import net.runelite.api.widgets.WidgetPositionMode;
@@ -39,6 +40,12 @@ class NpcDialoguePanel extends ChatboxInput implements KeyListener, MouseListene
 	private static final int LINE_HEIGHT = 16;
 	private static final int MAX_LINES = 4;
 
+	/** Gap kept between the text column and the right edge of the chatbox. */
+	private static final int RIGHT_MARGIN = 12;
+
+	/** "Click here to continue" goes white under the mouse, like the game's. */
+	private static final int CONTINUE_HOVER_COLOR = 0xFFFFFF;
+
 	private final Client client;
 	private final ChatboxPanelManager panelManager;
 	private final RevalNpcChathead head;
@@ -71,51 +78,69 @@ class NpcDialoguePanel extends ChatboxInput implements KeyListener, MouseListene
 		Widget model = container.createChild(-1, WidgetType.MODEL);
 		model.setModelType(head.getModelType());
 		model.setModelId(head.getModelId());
-		model.setAnimationId(-1);
+		model.setAnimationId(head.getAnimationId());
 		model.setModelZoom(head.getZoom());
 		model.setRotationX(head.getRotationX());
 		model.setRotationY(head.getRotationY());
 		model.setOriginalX(head.getX());
 		model.setOriginalY(head.getY());
 		model.setOriginalWidth(head.getWidth());
-		model.setOriginalHeight(head.getHeight());
+		// A zero height means "as tall as the chatbox", which centres the head
+		// on the box the way the game's dialogue does
+		if (head.getHeight() > 0) {
+			model.setOriginalHeight(head.getHeight());
+		} else {
+			model.setHeightMode(WidgetSizeMode.MINUS);
+			model.setOriginalHeight(0);
+		}
 		model.revalidate();
 
+		// The text column runs from the head to the right margin. Without an
+		// explicit width these widgets are as wide as the whole chatbox and
+		// centre their text off to the right of where it belongs.
 		int textLeft = head.getX() + head.getWidth() + 12;
+		int inset = textLeft + RIGHT_MARGIN;
 
 		Widget name = text(container, speaker, NAME_COLOR, FontID.BOLD_12);
-		name.setOriginalX(textLeft);
-		name.setOriginalY(10);
-		name.setOriginalHeight(LINE_HEIGHT);
-		name.setWidthMode(WidgetSizeMode.MINUS);
-		name.setXTextAlignment(WidgetTextAlignment.CENTER);
-		name.revalidate();
+		column(name, textLeft, inset, 10);
 
 		// The widget has to exist before its font can measure anything
-		int available = Math.max(120, container.getWidth() - textLeft * 2);
+		int available = Math.max(120, container.getWidth() - inset);
 		List<String> lines = wrap(name.getFont(), text, available);
 
 		int y = 10 + LINE_HEIGHT + 6;
 		for (String line : lines) {
 			Widget row = text(container, line, TEXT_COLOR, FontID.QUILL_8);
-			row.setOriginalX(textLeft);
-			row.setOriginalY(y);
-			row.setOriginalHeight(LINE_HEIGHT);
-			row.setWidthMode(WidgetSizeMode.MINUS);
-			row.setXTextAlignment(WidgetTextAlignment.CENTER);
-			row.revalidate();
+			column(row, textLeft, inset, y);
 			y += LINE_HEIGHT;
 		}
 
 		Widget prompt = text(container, "Click here to continue", CONTINUE_COLOR, FontID.QUILL_8);
-		prompt.setXPositionMode(WidgetPositionMode.ABSOLUTE_CENTER);
-		prompt.setOriginalX(0);
 		prompt.setYPositionMode(WidgetPositionMode.ABSOLUTE_BOTTOM);
-		prompt.setOriginalY(6);
-		prompt.setOriginalHeight(LINE_HEIGHT);
-		prompt.setWidthMode(WidgetSizeMode.MINUS);
-		prompt.setXTextAlignment(WidgetTextAlignment.CENTER);
-		prompt.revalidate();
+		column(prompt, textLeft, inset, 6);
+		highlightOnHover(prompt);
+	}
+
+	/** Places a line in the text column, {@code top} from the widget's edge. */
+	private void column(Widget widget, int left, int inset, int top) {
+		widget.setOriginalX(left);
+		widget.setOriginalY(top);
+		widget.setOriginalHeight(LINE_HEIGHT);
+		// MINUS: width = chatbox width - inset, so the column ends at the margin
+		widget.setWidthMode(WidgetSizeMode.MINUS);
+		widget.setOriginalWidth(inset);
+		widget.setXTextAlignment(WidgetTextAlignment.CENTER);
+		widget.revalidate();
+	}
+
+	/** The game turns the prompt white under the cursor and calls it "Continue". */
+	private void highlightOnHover(Widget prompt) {
+		prompt.setHasListener(true);
+		prompt.setNoClickThrough(true);
+		prompt.setAction(0, "Continue");
+		prompt.setOnMouseOverListener((JavaScriptCallback) ev -> prompt.setTextColor(CONTINUE_HOVER_COLOR));
+		prompt.setOnMouseLeaveListener((JavaScriptCallback) ev -> prompt.setTextColor(CONTINUE_COLOR));
+		prompt.setOnOpListener((JavaScriptCallback) ev -> advance());
 	}
 
 	private Widget text(Widget container, String value, int color, int fontId) {

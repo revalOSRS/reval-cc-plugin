@@ -1,5 +1,7 @@
 package com.revalclan.npc;
 
+import net.runelite.api.gameval.AnimationID;
+
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -17,6 +19,9 @@ public final class RevalNpcScript {
 
 	/** The first node of the conversation. */
 	public static final String ROOT = "root";
+
+	/** Chathead animation for your own replies. */
+	public static final int PLAYER_EMOTE = AnimationID.CHAT_DETERMINED;
 
 	/** Title above the reply list, matching the game's own option dialogue. */
 	private static final String OPTIONS_TITLE = "Select an Option";
@@ -76,6 +81,7 @@ public final class RevalNpcScript {
 		switch (key) {
 			case ROOT:
 				return new Node(
+					AnimationID.CHAT_DISGRUNTLED,
 					Arrays.asList(
 						"Hmph. Another adventurer.",
 						"You do realise this is the Grand Exchange? The only thing worth killing here is your own afternoon."),
@@ -87,6 +93,7 @@ public final class RevalNpcScript {
 
 			case "task":
 				return new Node(
+					AnimationID.CHAT_SMUG,
 					Arrays.asList(
 						TASKS.get(random.nextInt(TASKS.size())),
 						"Report back when it's done. Or don't. I have no way of knowing either way."),
@@ -97,6 +104,7 @@ public final class RevalNpcScript {
 
 			case "illegal":
 				return new Node(
+					AnimationID.CHAT_SUSPECTING,
 					Arrays.asList(
 						"So is your gear setup.",
 						"Off you go."),
@@ -104,6 +112,7 @@ public final class RevalNpcScript {
 
 			case "onit":
 				return new Node(
+					AnimationID.CHAT_DETERMINED,
 					Arrays.asList(
 						"Good. Don't come back until it's done.",
 						"Or do. I'll be here. Forever. On this exact tile."),
@@ -111,6 +120,7 @@ public final class RevalNpcScript {
 
 			case "who":
 				return new Node(
+					AnimationID.CHAT_DISTANT,
 					Arrays.asList(
 						"Duradel couldn't make it.",
 						"I am a forgery. Pixel-accurate, client-side and entirely unemployed.",
@@ -122,6 +132,7 @@ public final class RevalNpcScript {
 
 			case "fake":
 				return new Node(
+					AnimationID.CHAT_SMUG,
 					Arrays.asList(
 						"I am client-side. There is a difference. Mostly to me.",
 						"The Grand Exchange does not know I'm here. Neither does the server. Neither, frankly, do you."),
@@ -129,6 +140,7 @@ public final class RevalNpcScript {
 
 			case "visible":
 				return new Node(
+					AnimationID.CHAT_SUSPECTING,
 					Arrays.asList(
 						"Only clanmates running the Reval plugin.",
 						"To everybody else you are a person standing by a bank booth, talking to thin air, nodding occasionally.",
@@ -137,6 +149,7 @@ public final class RevalNpcScript {
 
 			case "clan":
 				return new Node(
+					AnimationID.CHAT_PLEASED,
 					Arrays.asList(
 						"Points are up. Pets are down. Somebody is still holding a rank they cannot explain."),
 					Arrays.asList(
@@ -146,6 +159,7 @@ public final class RevalNpcScript {
 
 			case "events":
 				return new Node(
+					AnimationID.CHAT_DETERMINED,
 					Arrays.asList(
 						"There is always an event. Check the side panel - the one with the logo you have been ignoring.",
 						"Register before it starts, then actually show up. The second part is the hard one."),
@@ -153,6 +167,7 @@ public final class RevalNpcScript {
 
 			case "points":
 				return new Node(
+					AnimationID.CHAT_DISGRUNTLED,
 					Arrays.asList(
 						"Drops, kills, collection log slots, diaries, combat achievements. Mostly by playing the game like a normal person.",
 						"Or you stand in the Grand Exchange talking to a plugin. Your choice. No judgement. Some judgement."),
@@ -160,6 +175,7 @@ public final class RevalNpcScript {
 
 			case "bye":
 				return new Node(
+					AnimationID.CHAT_DISGRUNTLED,
 					Collections.singletonList(FAREWELLS.get(random.nextInt(FAREWELLS.size()))),
 					Collections.emptyList());
 
@@ -172,14 +188,21 @@ public final class RevalNpcScript {
 		return new Option(label, next);
 	}
 
-	/** What the NPC says at one step, and how you may answer. */
+	/** What the NPC says at one step, how you may answer, and how it looks. */
 	public static final class Node {
 		private final List<String> lines;
 		private final List<Option> options;
+		private final int emote;
 
-		Node(List<String> lines, List<Option> options) {
+		Node(int emote, List<String> lines, List<Option> options) {
+			this.emote = emote;
 			this.lines = lines;
 			this.options = options;
+		}
+
+		/** Chathead animation played while these lines are up. */
+		public int getEmote() {
+			return emote;
 		}
 
 		public List<String> getLines() {
