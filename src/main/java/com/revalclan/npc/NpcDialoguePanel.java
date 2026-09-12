@@ -31,16 +31,34 @@ import java.util.List;
  * <p>Clicking the chatbox or pressing space/enter continues; escape ends it.
  */
 class NpcDialoguePanel extends ChatboxInput implements KeyListener, MouseListener {
-	// Geometry, fonts and colours as measured on a real chat-left dialogue
-	private static final int TEXT_LEFT = 96;
+	/*
+	 * Geometry measured off real dialogues with ::revalnpc probe, as offsets
+	 * inside the chatbox message layer (505x128) - the same component our
+	 * widgets are children of. The player side is the NPC side mirrored, which
+	 * the game does too, give or take a pixel on the head.
+	 */
+	private static final int HEAD_X = 46;
+	private static final int HEAD_X_MIRRORED = 426;
+	private static final int HEAD_Y = 52;
+	private static final int HEAD_SIZE = 32;
+	private static final int HEAD_ZOOM = 796;
+
+	private static final int TEXT_X = 108;
+	private static final int TEXT_X_MIRRORED = 17;
 	private static final int TEXT_WIDTH = 380;
 	private static final int ROW_HEIGHT = 17;
 
-	private static final int NAME_TOP = 0;
-	private static final int BODY_TOP = 16;
+	private static final int NAME_TOP = 16;
+	private static final int BODY_TOP = 32;
 	private static final int BODY_HEIGHT = 67;
-	private static final int BODY_LINE_HEIGHT = 28;
-	private static final int CONTINUE_TOP = 80;
+	private static final int CONTINUE_TOP = 96;
+
+	/**
+	 * Line spacing by line count, so the block fills its 67px box the way the
+	 * game's does. One and two lines are measured (16 and 28); three and four
+	 * are the tightest spacings that still fit.
+	 */
+	private static final int[] BODY_LINE_HEIGHTS = {16, 28, 22, 16};
 
 	private static final int NAME_COLOR = 0x800000;
 	private static final int TEXT_COLOR = 0x000000;
@@ -55,6 +73,9 @@ class NpcDialoguePanel extends ChatboxInput implements KeyListener, MouseListene
 	/** Chathead animations come in one variant per line of dialogue, 1 to 4. */
 	private static final int MAX_LINES = 4;
 
+	/** Widget text breaks lines on this, not on a newline. */
+	private static final String LINE_BREAK = "<br>";
+
 	private final Client client;
 	private final ChatboxPanelManager panelManager;
 	private final RevalNpcChathead head;
@@ -65,9 +86,6 @@ class NpcDialoguePanel extends ChatboxInput implements KeyListener, MouseListene
 
 	/** Your own lines put the head on the right, as the game's do. */
 	private final boolean mirrored;
-
-	/** Width of the message layer, so the mirrored side can be measured off it. */
-	private int layerWidth;
 
 	/** Guards against a click and a keypress both advancing the same page. */
 	private boolean consumed;
@@ -90,7 +108,6 @@ class NpcDialoguePanel extends ChatboxInput implements KeyListener, MouseListene
 		if (container == null) {
 			return;
 		}
-		layerWidth = container.getWidth();
 
 		Widget name = row(container, speaker, NAME_COLOR, NAME_TOP, ROW_HEIGHT);
 		name.setYTextAlignment(WidgetTextAlignment.TOP);
@@ -101,9 +118,9 @@ class NpcDialoguePanel extends ChatboxInput implements KeyListener, MouseListene
 
 		// One widget holding every line, as the game does it: it centres the
 		// block vertically, so one line and four lines both sit right
-		Widget body = row(container, String.join("\n", lines), TEXT_COLOR, BODY_TOP, BODY_HEIGHT);
+		Widget body = row(container, String.join(LINE_BREAK, lines), TEXT_COLOR, BODY_TOP, BODY_HEIGHT);
 		body.setYTextAlignment(WidgetTextAlignment.CENTER);
-		body.setLineHeight(BODY_LINE_HEIGHT);
+		body.setLineHeight(BODY_LINE_HEIGHTS[Math.max(1, Math.min(lines.size(), MAX_LINES)) - 1]);
 		body.revalidate();
 
 		Widget prompt = row(container, "Click here to continue", CONTINUE_COLOR, CONTINUE_TOP, ROW_HEIGHT);
@@ -119,13 +136,11 @@ class NpcDialoguePanel extends ChatboxInput implements KeyListener, MouseListene
 		model.setModelType(head.getModelType());
 		model.setModelId(head.getModelId());
 		model.setAnimationId(head.getAnimationFor(lineCount));
-		model.setModelZoom(head.getZoom());
-		model.setRotationX(head.getRotationX());
-		model.setRotationY(head.getRotationY());
-		model.setOriginalX(flip(head.getX(), head.getSize()));
-		model.setOriginalY(head.getY());
-		model.setOriginalWidth(head.getSize());
-		model.setOriginalHeight(head.getSize());
+		model.setModelZoom(HEAD_ZOOM);
+		model.setOriginalX(mirrored ? HEAD_X_MIRRORED : HEAD_X);
+		model.setOriginalY(HEAD_Y);
+		model.setOriginalWidth(HEAD_SIZE);
+		model.setOriginalHeight(HEAD_SIZE);
 		model.revalidate();
 	}
 
@@ -137,22 +152,11 @@ class NpcDialoguePanel extends ChatboxInput implements KeyListener, MouseListene
 		widget.setXTextAlignment(WidgetTextAlignment.CENTER);
 		widget.setXPositionMode(WidgetPositionMode.ABSOLUTE_LEFT);
 		widget.setYPositionMode(WidgetPositionMode.ABSOLUTE_TOP);
-		widget.setOriginalX(flip(TEXT_LEFT, TEXT_WIDTH));
+		widget.setOriginalX(mirrored ? TEXT_X_MIRRORED : TEXT_X);
 		widget.setOriginalY(top);
 		widget.setOriginalWidth(TEXT_WIDTH);
 		widget.setOriginalHeight(height);
 		return widget;
-	}
-
-	/**
-	 * Mirrors an x offset to the other side of the chatbox for your own lines,
-	 * so the head sits right and the text sits left.
-	 */
-	private int flip(int x, int width) {
-		if (!mirrored || layerWidth <= 0) {
-			return x;
-		}
-		return layerWidth - x - width;
 	}
 
 	/** The game turns the prompt white under the cursor and calls it "Continue". */

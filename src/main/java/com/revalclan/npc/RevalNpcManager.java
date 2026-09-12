@@ -539,23 +539,6 @@ public class RevalNpcManager {
 					+ ", base NPC " + config.npcBaseId() + ", animation " + config.npcAnimation()
 					+ ", resting facing " + config.npcRestFacing());
 				break;
-			case "head":
-				if (args.length == 5) {
-					try {
-						RevalNpcChathead.tune(Integer.parseInt(args[1]), Integer.parseInt(args[2]),
-							Integer.parseInt(args[3]), Integer.parseInt(args[4]));
-					} catch (NumberFormatException e) {
-						message("::revalnpc head <x> <y> <size> <zoom>");
-						break;
-					}
-				}
-				message("Chathead " + RevalNpcChathead.describe());
-				break;
-			case "probe":
-				probeLeftPending = true;
-				probeRightPending = true;
-				message("Reval NPC: talk to a real NPC now, then pick one of its options - both get measured");
-				break;
 			case "talk":
 				startDialogue();
 				break;
@@ -568,7 +551,7 @@ public class RevalNpcManager {
 				message("Reval NPC " + action);
 				break;
 			default:
-				message("::revalnpc here | where | face | talk | say | head | probe | on | off");
+				message("::revalnpc here | where | face | talk | say | probe | on | off");
 				break;
 		}
 	}
