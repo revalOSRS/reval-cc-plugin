@@ -12,10 +12,11 @@ import net.runelite.api.widgets.WidgetModelType;
  */
 final class RevalNpcChathead {
 	private static int x = 8;
-	private static int y = 21;
+	private static int y = 0;
 	private static int width = 100;
 	private static int height = 0;
-	private static int zoom = 1900;
+	// Bigger numbers render the head SMALLER: this is a camera distance, not a scale
+	private static int zoom = 1000;
 	private static int rotationX = 0;
 	private static int rotationY = 0;
 

@@ -91,6 +91,9 @@ public class RevalNpcManager {
 	/** Where you stood when the conversation opened; stepping off it ends it. */
 	private WorldPoint dialogueTile;
 
+	/** Set by '::revalnpc probe': measure the next real dialogue that opens. */
+	private boolean probeArmed;
+
 	@Inject
 	public RevalNpcManager(Client client, ClientThread clientThread, ConfigManager configManager,
 						   RevalClanConfig config, ChatboxPanelManager chatboxPanelManager, RevalNpc npc) {
@@ -223,7 +226,13 @@ public class RevalNpcManager {
 	public void onClientTick(ClientTick event) {
 		if (!config.npcEnabled() || !npc.isActive()) {
 			hovered = false;
+			if (probeArmed) {
+				probeRealDialogue();
+			}
 			return;
+		}
+		if (probeArmed) {
+			probeRealDialogue();
 		}
 		npc.turn(TURN_STEP);
 		if (client.isMenuOpen()) {
@@ -422,36 +431,52 @@ public class RevalNpcManager {
 	}
 
 	/**
-	 * Dumps the geometry of a real NPC dialogue while one is open, so our copy
-	 * can be built from the game's numbers instead of from guesses. The layout
-	 * lives in the cache, which the API cannot read directly - but an open
-	 * interface can be measured.
+	 * Measures a real NPC dialogue and reports its geometry, so our copy can be
+	 * built from the game's numbers instead of guesses - the layout lives in
+	 * the cache, which the API cannot read, but an open interface can be
+	 * measured.
+	 *
+	 * <p>It has to wait for a dialogue rather than read one on demand: while a
+	 * dialogue is open the chatbox belongs to it, so the command that starts
+	 * this cannot be typed at the same time.
 	 */
 	private void probeRealDialogue() {
-		boolean any = false;
-		any |= probe("container", InterfaceID.Chatbox.MES_LAYER);
-		any |= probe("head", InterfaceID.ChatLeft.HEAD);
-		any |= probe("name", InterfaceID.ChatLeft.NAME);
-		any |= probe("text", InterfaceID.ChatLeft.TEXT);
-		any |= probe("continue", InterfaceID.ChatLeft.CONTINUE);
-		if (!any) {
-			message("Reval NPC: talk to a real NPC first, then run ::revalnpc probe while its dialogue is open");
+		if (!probe("chat-left", InterfaceID.ChatLeft.HEAD, InterfaceID.ChatLeft.NAME,
+			InterfaceID.ChatLeft.TEXT, InterfaceID.ChatLeft.CONTINUE)
+			&& !probe("chat-right", InterfaceID.ChatRight.HEAD, InterfaceID.ChatRight.NAME,
+			InterfaceID.ChatRight.TEXT, InterfaceID.ChatRight.CONTINUE)) {
+			return;
 		}
+		probeArmed = false;
 	}
 
-	private boolean probe(String label, int componentId) {
-		Widget widget = client.getWidget(componentId);
-		if (widget == null || widget.isHidden()) {
+	private boolean probe(String label, int head, int name, int text, int cont) {
+		Widget headWidget = client.getWidget(head);
+		if (headWidget == null || headWidget.isHidden()) {
 			return false;
 		}
-		message(label + ": x=" + widget.getRelativeX() + " y=" + widget.getRelativeY()
+		report(label + " container", client.getWidget(InterfaceID.Chatbox.MES_LAYER));
+		report(label + " head", headWidget);
+		report(label + " name", client.getWidget(name));
+		report(label + " text", client.getWidget(text));
+		report(label + " continue", client.getWidget(cont));
+		return true;
+	}
+
+	/** Goes to the log as well as the chatbox - the chatbox is busy right now. */
+	private void report(String label, Widget widget) {
+		if (widget == null) {
+			return;
+		}
+		String line = label + ": x=" + widget.getRelativeX() + " y=" + widget.getRelativeY()
 			+ " w=" + widget.getWidth() + " h=" + widget.getHeight()
 			+ " zoom=" + widget.getModelZoom() + " anim=" + widget.getAnimationId()
 			+ " font=" + widget.getFontId() + " colour=" + Integer.toHexString(widget.getTextColor())
 			+ " align=" + widget.getXTextAlignment() + "/" + widget.getYTextAlignment()
 			+ " lineHeight=" + widget.getLineHeight()
-			+ (widget.getText() == null || widget.getText().isEmpty() ? "" : " text='" + widget.getText() + "'"));
-		return true;
+			+ (widget.getText() == null || widget.getText().isEmpty() ? "" : " text='" + widget.getText() + "'");
+		log.info("NPC probe {}", line);
+		message(line);
 	}
 
 	// ── ::revalnpc ─────────────────────────────────────────────────────
@@ -504,7 +529,8 @@ public class RevalNpcManager {
 				message("Chathead " + RevalNpcChathead.describe());
 				break;
 			case "probe":
-				probeRealDialogue();
+				probeArmed = true;
+				message("Reval NPC: talk to any real NPC now - the next dialogue that opens gets measured");
 				break;
 			case "talk":
 				startDialogue();
