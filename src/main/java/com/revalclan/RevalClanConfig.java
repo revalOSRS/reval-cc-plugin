@@ -209,11 +209,23 @@ public interface RevalClanConfig extends Config {
 	}
 
 	@ConfigItem(
+		keyName = "npcRestFacing",
+		name = "Resting direction",
+		description = "Which way he faces when nobody is near, in jau: "
+			+ "0 south, 512 west, 1024 north, 1536 east. '::revalnpc face' points him at you",
+		section = clanNpcSection,
+		position = 4
+	)
+	default int npcRestFacing() {
+		return 0;
+	}
+
+	@ConfigItem(
 		keyName = "npcChatter",
 		name = "Idle chatter",
 		description = "Let him say random things to passers-by",
 		section = clanNpcSection,
-		position = 4
+		position = 5
 	)
 	default boolean npcChatter() {
 		return true;
@@ -224,7 +236,7 @@ public interface RevalClanConfig extends Config {
 		name = "Chatter in the chatbox",
 		description = "Also put idle chatter in the chatbox, not just above his head",
 		section = clanNpcSection,
-		position = 5
+		position = 6
 	)
 	default boolean npcChatterInChat() {
 		return false;
@@ -235,7 +247,7 @@ public interface RevalClanConfig extends Config {
 		name = "Show clickbox",
 		description = "Outline the area the mouse has to be in for him to be hoverable",
 		section = clanNpcSection,
-		position = 6
+		position = 7
 	)
 	default boolean npcDebug() {
 		return false;

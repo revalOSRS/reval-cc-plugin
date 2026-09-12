@@ -6,6 +6,7 @@ import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.MenuAction;
+import net.runelite.api.MenuEntry;
 import net.runelite.api.Player;
 import net.runelite.api.Point;
 import net.runelite.api.coords.WorldPoint;
@@ -13,7 +14,7 @@ import net.runelite.api.events.ClientTick;
 import net.runelite.api.events.CommandExecuted;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
-import net.runelite.api.events.MenuEntryAdded;
+import net.runelite.api.events.PostMenuSort;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.events.ConfigChanged;
@@ -26,16 +27,19 @@ import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.awt.Color;
 import java.awt.Shape;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.Random;
 
 /**
- * Runs the fake NPC: keeps it spawned, turns it towards you, gives it a hover
- * and a right-click menu the engine never would, and plays its dialogue.
+ * Runs the fake NPC: keeps it spawned, turns it towards whoever it is talking
+ * to, gives it a hover and a right-click menu the engine never would, and plays
+ * its dialogue in the chatbox.
  *
  * <p>Prototype, off by default. Everything is client-side and visible only to
  * clanmates running this plugin.
  *
- * <p>Dev command: {@code ::revalnpc here|where|talk|say|on|off}.
+ * <p>Dev commands: {@code ::revalnpc here|where|face|talk|say|head|on|off}.
  */
 @Slf4j
 @Singleton
@@ -53,8 +57,15 @@ public class RevalNpcManager {
 	/** Nobody is chattered at from across the city. */
 	private static final int CHATTER_RADIUS = 15;
 
+	/** Close enough that an NPC would look up; further away it keeps its post. */
+	private static final int TRACK_RADIUS = 5;
+
+	/** Jau per frame while turning - a snap to the new angle reads as a glitch. */
+	private static final int TURN_STEP = 32;
+
 	private static final String CONFIG_GROUP = "revalclan";
 	private static final String LOCATION_KEY = "npcLocation";
+	private static final String FACING_KEY = "npcRestFacing";
 
 	private final Client client;
 	private final ClientThread clientThread;
@@ -69,6 +80,11 @@ public class RevalNpcManager {
 	private String speech;
 	private long speechExpiresAt;
 	private int ticksUntilChatter;
+
+	/** Lines of the current dialogue node still waiting for a click. */
+	private final Deque<String> pendingLines = new ArrayDeque<>();
+	private RevalNpcScript.Node currentNode;
+	private boolean inDialogue;
 
 	@Inject
 	public RevalNpcManager(Client client, ClientThread clientThread, ConfigManager configManager,
@@ -88,8 +104,8 @@ public class RevalNpcManager {
 
 	public void shutDown() {
 		clientThread.invoke(() -> {
+			endDialogue();
 			npc.despawn();
-			closeDialogue();
 			hovered = false;
 			speech = null;
 		});
@@ -101,6 +117,7 @@ public class RevalNpcManager {
 	public void onGameStateChanged(GameStateChanged event) {
 		GameState state = event.getGameState();
 		if (state == GameState.LOGIN_SCREEN || state == GameState.HOPPING) {
+			endDialogue();
 			npc.despawn();
 			speech = null;
 			hovered = false;
@@ -128,18 +145,40 @@ public class RevalNpcManager {
 			return;
 		}
 
+		if (chatboxPanelManager.getCurrentInput() == null) {
+			inDialogue = false;
+		}
+
 		Player local = client.getLocalPlayer();
 		if (local == null) {
 			return;
 		}
-		npc.faceTowards(local.getWorldLocation());
+		aim(local);
 		tickChatter(local);
+	}
+
+	/**
+	 * Looks at the player while talking or when they come close, and otherwise
+	 * keeps facing its post. Tracking from across the square is what makes a
+	 * fake NPC look fake.
+	 */
+	private void aim(Player local) {
+		WorldPoint here = npc.getLocation();
+		WorldPoint player = local.getWorldLocation();
+		if (here == null || player == null) {
+			return;
+		}
+		if (inDialogue || player.distanceTo(here) <= TRACK_RADIUS) {
+			npc.faceTowards(player);
+		} else {
+			npc.faceDirection(config.npcRestFacing());
+		}
 	}
 
 	private void applyConfig() {
 		if (!config.npcEnabled()) {
+			endDialogue();
 			npc.despawn();
-			closeDialogue();
 			speech = null;
 			hovered = false;
 			return;
@@ -170,13 +209,14 @@ public class RevalNpcManager {
 
 	// ── Hover and menu ─────────────────────────────────────────────────
 
-	/** One clickbox test per tick, shared by the menu and the overlay. */
+	/** One clickbox test per tick, plus the turn towards the current aim. */
 	@Subscribe
 	public void onClientTick(ClientTick event) {
 		if (!config.npcEnabled() || !npc.isActive()) {
 			hovered = false;
 			return;
 		}
+		npc.turn(TURN_STEP);
 		if (client.isMenuOpen()) {
 			// Leave the flag as it was: the open menu belongs to that hover
 			return;
@@ -186,16 +226,15 @@ public class RevalNpcManager {
 
 	/**
 	 * Fakes what the engine does for a real NPC: while the mouse is inside the
-	 * model's clickbox, put our options on top of the menu. "Walk here" is the
-	 * anchor because the game adds it on every build with the cursor over the
-	 * scene, which is exactly when a hover can happen - and inserting during
-	 * the build is what makes Talk-to the left-click action (the last entry
-	 * added is the top one).
+	 * model's clickbox, put our options above "Walk here".
+	 *
+	 * <p>This has to run after the client's own sort, or the sort drops our
+	 * entries back below the walk - and the last entry in the array is both the
+	 * top of the menu and the left-click action.
 	 */
 	@Subscribe
-	public void onMenuEntryAdded(MenuEntryAdded event) {
-		if (!config.npcEnabled() || !hovered || !npc.isActive()
-			|| event.getType() != MenuAction.WALK.getId()) {
+	public void onPostMenuSort(PostMenuSort event) {
+		if (!config.npcEnabled() || !hovered || !npc.isActive() || !cursorOnScene()) {
 			return;
 		}
 
@@ -214,6 +253,20 @@ public class RevalNpcManager {
 			.onClick(e -> startDialogue());
 	}
 
+	/**
+	 * True when the game offers a "Walk here", i.e. the cursor is over open
+	 * ground rather than an interface - the clickbox alone would also match a
+	 * mouse resting on top of an inventory panel.
+	 */
+	private boolean cursorOnScene() {
+		for (MenuEntry entry : client.getMenu().getMenuEntries()) {
+			if (entry.getType() == MenuAction.WALK) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private boolean isMouseOver() {
 		Shape clickbox = npc.getClickbox();
 		if (clickbox == null) {
@@ -223,13 +276,13 @@ public class RevalNpcManager {
 		return mouse != null && mouse.getX() != -1 && clickbox.contains(mouse.getX(), mouse.getY());
 	}
 
-	// ── Talking ────────────────────────────────────────────────────────
+	// ── Idle chatter ───────────────────────────────────────────────────
 
-	/** Plays a line overhead and into the chatbox, the way real NPC chatter reads. */
+	/** Plays a line overhead, the way real NPC chatter reads. */
 	private void chatter(String line) {
 		say(line);
 		if (config.npcChatterInChat()) {
-			addDialogLine(RevalNpcScript.NAME, line);
+			client.addChatMessage(ChatMessageType.NPC_SAY, RevalNpcScript.NAME, line, null);
 		}
 	}
 
@@ -253,6 +306,8 @@ public class RevalNpcManager {
 		ticksUntilChatter = CHATTER_MIN_TICKS + random.nextInt(CHATTER_MAX_TICKS - CHATTER_MIN_TICKS + 1);
 	}
 
+	// ── Dialogue ───────────────────────────────────────────────────────
+
 	/** Opens the conversation at the root node. Client thread. */
 	private void startDialogue() {
 		if (!npc.isActive()) {
@@ -265,56 +320,70 @@ public class RevalNpcManager {
 		playNode(RevalNpcScript.ROOT);
 	}
 
-	/**
-	 * Says a node's lines, then offers its replies in the chatbox. The real NPC
-	 * dialogue interface is opened by the server, so the options come from
-	 * {@link ChatboxPanelManager} instead - same chatbox, same styling.
-	 */
 	private void playNode(String key) {
 		if (key == null) {
+			endDialogue();
 			return;
 		}
 		RevalNpcScript.Node node = RevalNpcScript.node(key, random);
 		if (node == null) {
 			log.warn("No dialogue node '{}'", key);
+			endDialogue();
 			return;
 		}
+		inDialogue = true;
+		currentNode = node;
+		pendingLines.clear();
+		pendingLines.addAll(node.getLines());
+		nextPage();
+	}
 
-		for (String line : node.getLines()) {
-			addDialogLine(RevalNpcScript.NAME, line);
-		}
-		if (!node.getLines().isEmpty()) {
-			say(node.getLines().get(node.getLines().size() - 1));
-		}
-		if (node.getOptions().isEmpty()) {
+	/** One click through the node: another line, then its replies, then out. */
+	private void nextPage() {
+		String line = pendingLines.poll();
+		if (line != null) {
+			say(line);
+			openPage(RevalNpcChathead.ofNpc(config.npcBaseId()), RevalNpcScript.NAME, line, this::nextPage);
 			return;
 		}
+		if (currentNode == null || currentNode.getOptions().isEmpty()) {
+			endDialogue();
+			return;
+		}
+		openOptions(currentNode);
+	}
 
+	private void openOptions(RevalNpcScript.Node node) {
 		ChatboxTextMenuInput menu = chatboxPanelManager.openTextMenuInput(node.getOptionsTitle());
 		for (RevalNpcScript.Option option : node.getOptions()) {
-			// Selections can arrive off the client thread (number keys)
+			// Selections arrive off the client thread when picked with a number key
 			menu.option(option.getLabel(), () -> clientThread.invoke(() -> choose(option)));
 		}
 		menu.build();
 	}
 
+	/** Your reply gets its own page with your own chathead, like the real thing. */
 	private void choose(RevalNpcScript.Option option) {
 		Player local = client.getLocalPlayer();
-		if (local != null && local.getName() != null) {
-			addDialogLine(local.getName(), option.getLabel());
-		}
-		playNode(option.getNext());
+		String name = local != null && local.getName() != null ? local.getName() : "You";
+		openPage(RevalNpcChathead.ofLocalPlayer(), name, option.getLabel(),
+			() -> playNode(option.getNext()));
 	}
 
-	private void closeDialogue() {
+	private void openPage(RevalNpcChathead head, String speaker, String text, Runnable onContinue) {
+		inDialogue = true;
+		chatboxPanelManager.openInput(new NpcDialoguePanel(client, chatboxPanelManager, head, speaker, text,
+			() -> clientThread.invoke(onContinue),
+			() -> clientThread.invoke(this::endDialogue)));
+	}
+
+	private void endDialogue() {
+		inDialogue = false;
+		currentNode = null;
+		pendingLines.clear();
 		if (chatboxPanelManager.getCurrentInput() != null) {
 			chatboxPanelManager.close();
 		}
-	}
-
-	/** A chatbox line in the game's dialogue format ({@code name|message}). */
-	private void addDialogLine(String name, String line) {
-		client.addChatMessage(ChatMessageType.DIALOG, "", name + "|" + line, null);
 	}
 
 	private void say(String line) {
@@ -330,10 +399,6 @@ public class RevalNpcManager {
 
 	public RevalNpc getNpc() {
 		return npc;
-	}
-
-	public boolean isHovered() {
-		return hovered;
 	}
 
 	/** The line currently above its head, or null. */
@@ -366,9 +431,32 @@ public class RevalNpcManager {
 				message("Reval NPC moved to " + value);
 				break;
 			}
+			case "face": {
+				Player local = client.getLocalPlayer();
+				if (local == null || local.getWorldLocation() == null) {
+					return;
+				}
+				int jau = npc.jauFrom(local.getWorldLocation());
+				configManager.setConfiguration(CONFIG_GROUP, FACING_KEY, jau);
+				message("Reval NPC now rests facing " + jau);
+				break;
+			}
 			case "where":
 				message("Reval NPC: " + configuredLocation() + (npc.isActive() ? " (in scene)" : " (not in scene)")
-					+ ", base NPC " + config.npcBaseId() + ", animation " + config.npcAnimation());
+					+ ", base NPC " + config.npcBaseId() + ", animation " + config.npcAnimation()
+					+ ", resting facing " + config.npcRestFacing());
+				break;
+			case "head":
+				if (args.length == 6) {
+					try {
+						RevalNpcChathead.tune(Integer.parseInt(args[1]), Integer.parseInt(args[2]),
+							Integer.parseInt(args[3]), Integer.parseInt(args[4]), Integer.parseInt(args[5]));
+					} catch (NumberFormatException e) {
+						message("::revalnpc head <x> <y> <width> <height> <zoom>");
+						break;
+					}
+				}
+				message("Chathead " + RevalNpcChathead.describe());
 				break;
 			case "talk":
 				startDialogue();
@@ -382,7 +470,7 @@ public class RevalNpcManager {
 				message("Reval NPC " + action);
 				break;
 			default:
-				message("::revalnpc here | where | talk | say | on | off");
+				message("::revalnpc here | where | face | talk | say | head | on | off");
 				break;
 		}
 	}

@@ -47,6 +47,10 @@ public class RevalNpc {
 	private WorldPoint location;
 	private int animationId;
 
+	/** Where it is looking now, and where it wants to look, in jau. */
+	private int orientation;
+	private int targetOrientation;
+
 	@Inject
 	public RevalNpc(Client client) {
 		this.client = client;
@@ -81,6 +85,7 @@ public class RevalNpc {
 			object = client.createRuneLiteObject();
 			object.setModel(model);
 			object.setDrawFrontTilesFirst(true);
+			object.setOrientation(orientation);
 			// Sentinel: a new object has no animation yet, whatever was asked for last
 			this.animationId = Integer.MIN_VALUE;
 		}
@@ -116,9 +121,12 @@ public class RevalNpc {
 		object.setActive(true);
 	}
 
-	/** Turns the NPC towards {@code target}, so it looks at whoever it talks to. */
+	/**
+	 * Aims the NPC at {@code target}. It turns towards it over the next few
+	 * frames rather than snapping - see {@link #turn(int)}.
+	 */
 	public void faceTowards(WorldPoint target) {
-		if (object == null || location == null || target == null || !isActive()) {
+		if (location == null || target == null) {
 			return;
 		}
 		int dx = target.getX() - location.getX();
@@ -126,9 +134,46 @@ public class RevalNpc {
 		if (dx == 0 && dy == 0) {
 			return;
 		}
-		// atan2(-dx, -dy) lands 0 on south, 512 on west, 1024 on north, 1536 on east
+		faceDirection(jauTowards(dx, dy));
+	}
+
+	/** Aims the NPC at a fixed direction in jau (0 = south, 1024 = north). */
+	public void faceDirection(int jau) {
+		targetOrientation = jau & (JAU_PER_TURN - 1);
+	}
+
+	/** The jau that would point from this NPC's tile at {@code target}. */
+	public int jauFrom(WorldPoint target) {
+		if (location == null || target == null) {
+			return orientation;
+		}
+		return jauTowards(target.getX() - location.getX(), target.getY() - location.getY());
+	}
+
+	/**
+	 * Rotates up to {@code step} jau towards the aim, the short way round.
+	 * Call every frame: a snap to the new angle reads as a glitch, a turn
+	 * reads as an NPC noticing you.
+	 */
+	public void turn(int step) {
+		if (object == null || orientation == targetOrientation) {
+			return;
+		}
+		// Signed shortest delta in [-1024, 1024)
+		int delta = ((targetOrientation - orientation + JAU_PER_TURN + JAU_PER_TURN / 2)
+			% JAU_PER_TURN) - JAU_PER_TURN / 2;
+		if (Math.abs(delta) <= step) {
+			orientation = targetOrientation;
+		} else {
+			orientation = (orientation + Integer.signum(delta) * step) & (JAU_PER_TURN - 1);
+		}
+		object.setOrientation(orientation);
+	}
+
+	/** atan2(-dx, -dy) lands 0 on south, 512 on west, 1024 on north, 1536 on east. */
+	private static int jauTowards(int dx, int dy) {
 		int jau = (int) Math.round(Math.atan2(-dx, -dy) * (JAU_PER_TURN / 2.0) / Math.PI);
-		object.setOrientation(jau & (JAU_PER_TURN - 1));
+		return jau & (JAU_PER_TURN - 1);
 	}
 
 	public void setAnimationId(int animationId) {

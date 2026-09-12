@@ -23,11 +23,11 @@ import java.util.List;
 
 /**
  * Draws what a {@link net.runelite.api.RuneLiteObject} cannot: the fake NPC's
- * name on hover and its spoken line above its head. Real NPCs get both from the
- * engine; a client-side object is only a model, so we paint them ourselves.
+ * spoken line above its head. The engine gives client-side objects no overhead
+ * text, so we paint it ourselves. The name is deliberately not drawn - the menu
+ * already names him on hover, exactly like a real NPC.
  */
 public class RevalNpcOverlay extends Overlay {
-	private static final Color NAME = new Color(255, 255, 0);
 	private static final Color SPEECH = Color.WHITE;
 	private static final Color DEBUG_BOX = new Color(0, 255, 255, 120);
 
@@ -69,12 +69,6 @@ public class RevalNpcOverlay extends Overlay {
 		g.setFont(FontManager.getRunescapeFont());
 		FontMetrics fm = g.getFontMetrics();
 		int top = npc.getModelHeight() + HEAD_GAP;
-
-		if (manager.isHovered()) {
-			drawCentered(g, lp, RevalNpcScript.NAME, top, NAME);
-			// Speech sits above the name so the two never overlap
-			top += fm.getHeight();
-		}
 
 		String speech = manager.getSpeech();
 		if (speech != null) {
