@@ -2,18 +2,13 @@ package com.revalclan.notifiers;
 
 import com.revalclan.collectionlog.GreenlogCounterSnapshot;
 import lombok.extern.slf4j.Slf4j;
-import net.runelite.api.Item;
-import net.runelite.api.ItemContainer;
-import net.runelite.api.NPC;
 import net.runelite.api.ScriptID;
-import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.VarClientID;
 import net.runelite.client.util.Text;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -25,8 +20,7 @@ import java.util.regex.Pattern;
  * few ticks around it:
  * <ul>
  *   <li>the clan pet broadcast (the only source for an ordinary duplicate),</li>
- *   <li>"Untradeable drop: X" and the new collection log line, in chat, popup or clan broadcast,</li>
- *   <li>the new follower, or the pet that landed in the backpack.</li>
+ *   <li>"Untradeable drop: X" and the new collection log line, in chat, popup or clan broadcast.</li>
  * </ul>
  * Evidence may arrive before the personal message, so it is kept for a few ticks.
  * Without a name the event still goes out; the server keeps it pending and names it
@@ -70,9 +64,6 @@ public class PetNotifier extends BaseNotifier {
 		Pattern.CASE_INSENSITIVE
 	);
 
-	/** A clan line may carry its channel name in front: "[Reval] Name has a funny feeling…". */
-	private static final Pattern CHANNEL_PREFIX = Pattern.compile("^\\[[^\\]]{1,20}\\] ");
-
 	private static final Pattern SOURCE_SUFFIX = Pattern.compile("\\s+from\\s+.+$", Pattern.CASE_INSENSITIVE);
 
 	private static final String POPUP_PREFIX = "New item:";
@@ -84,11 +75,10 @@ public class PetNotifier extends BaseNotifier {
 	/** How long evidence seen before the personal message stays usable. */
 	static final int LOOKBACK_TICKS = 5;
 
-	private enum Kind { FOLLOWER, BACKPACK, WOULD_HAVE }
-
-	// The pending drop, from its personal message until it is sent.
-	private Kind kind;
+	// The pending drop, from its personal message until it is sent (null when none).
 	private String gameMessage;
+	/** "would have been followed": a duplicate, unless a new collection log slot says otherwise. */
+	private boolean wouldHave;
 	private int ticksWaited;
 	private int ticksNamed;
 	private String petName;
@@ -96,8 +86,6 @@ public class PetNotifier extends BaseNotifier {
 	private boolean newLogEntry;
 	private String killCount;
 	private Map<String, Object> pendingData;
-	private int followerBefore = -1;
-	private Set<String> petItemsBefore = Set.of();
 
 	// Evidence that arrived before any personal message.
 	private String earlyName;
@@ -123,7 +111,7 @@ public class PetNotifier extends BaseNotifier {
 
 		if (PET_PATTERN.matcher(message).find()) {
 			// A second pet before the first went out: send the first with what it has.
-			if (kind != null) flush();
+			if (gameMessage != null) flush();
 			startDrop(message);
 			return;
 		}
@@ -134,10 +122,9 @@ public class PetNotifier extends BaseNotifier {
 		if (collection.find()) offerItemName(collection.group("item"), true);
 	}
 
-	/** Clan, group ironman, guest clan and friends chat system broadcasts. */
-	public void onClanNotification(String raw) {
+	/** Clan, group ironman and guest clan system broadcasts. */
+	public void onClanNotification(String message) {
 		if (!isEnabled()) return;
-		String message = CHANNEL_PREFIX.matcher(raw).replaceFirst("");
 
 		Matcher collection = CLAN_COLLECTION_LOG_PATTERN.matcher(message);
 		if (collection.matches()) {
@@ -170,7 +157,7 @@ public class PetNotifier extends BaseNotifier {
 	}
 
 	public void onGameTick() {
-		if (kind == null) {
+		if (gameMessage == null) {
 			if (earlyName != null || earlyMilestone != null) {
 				if (++earlyAge > LOOKBACK_TICKS) clearEarly();
 			}
@@ -184,7 +171,6 @@ public class PetNotifier extends BaseNotifier {
 		}
 		ticksWaited++;
 
-		if (petName == null) petName = physicalEvidence();
 		if (petName != null) ticksNamed++;
 
 		boolean settled = petName != null && (killCount != null || ticksNamed >= MILESTONE_WAIT);
@@ -193,29 +179,23 @@ public class PetNotifier extends BaseNotifier {
 
 	@Override
 	public void reset() {
-		kind = null;
 		gameMessage = null;
+		wouldHave = false;
 		ticksWaited = 0;
 		ticksNamed = 0;
 		petName = null;
 		newLogEntry = false;
 		killCount = null;
 		pendingData = null;
-		followerBefore = -1;
-		petItemsBefore = Set.of();
 		popupStarted = false;
 		clearEarly();
 	}
 
 	private void startDrop(String message) {
-		String lower = message.toLowerCase(Locale.ROOT);
-		kind = lower.contains("would have been") ? Kind.WOULD_HAVE
-			: lower.contains("backpack") ? Kind.BACKPACK : Kind.FOLLOWER;
 		gameMessage = message;
+		wouldHave = message.toLowerCase(Locale.ROOT).contains("would have been");
 		ticksWaited = 0;
 		ticksNamed = 0;
-		followerBefore = followerId();
-		petItemsBefore = petItemsInInventory();
 		if (earlyName != null || earlyMilestone != null) {
 			petName = earlyName;
 			newLogEntry = earlyNewLog;
@@ -232,7 +212,7 @@ public class PetNotifier extends BaseNotifier {
 	}
 
 	private void offer(String name, boolean fromNewLogEntry, String milestone) {
-		if (kind == null) {
+		if (gameMessage == null) {
 			if (earlyName == null) earlyName = name;
 			earlyNewLog |= fromNewLogEntry && name.equalsIgnoreCase(earlyName);
 			if (milestone != null) earlyMilestone = milestone;
@@ -253,38 +233,8 @@ public class PetNotifier extends BaseNotifier {
 		earlyAge = 0;
 	}
 
-	/** The pet that just started following, or just appeared in the backpack. */
-	private String physicalEvidence() {
-		if (kind == Kind.FOLLOWER) {
-			NPC follower = client.getFollower();
-			if (follower != null && follower.getId() != followerBefore && isPetItem(follower.getName())) return follower.getName();
-		} else if (kind == Kind.BACKPACK) {
-			Set<String> now = petItemsInInventory();
-			now.removeAll(petItemsBefore);
-			if (now.size() == 1) return now.iterator().next();
-		}
-		return null;
-	}
-
-	private int followerId() {
-		NPC follower = client.getFollower();
-		return follower == null ? -1 : follower.getId();
-	}
-
-	private Set<String> petItemsInInventory() {
-		Set<String> pets = new HashSet<>();
-		ItemContainer inventory = client.getItemContainer(InventoryID.INV);
-		if (inventory == null) return pets;
-		for (Item item : inventory.getItems()) {
-			if (item == null || item.getId() <= 0) continue;
-			String name = itemManager.getItemComposition(item.getId()).getName();
-			if (isPetItem(name)) pets.add(name);
-		}
-		return pets;
-	}
-
 	private void flush() {
-		if (kind != null && isEnabled()) handleNotify();
+		if (gameMessage != null && isEnabled()) handleNotify();
 		reset();
 	}
 
@@ -293,7 +243,7 @@ public class PetNotifier extends BaseNotifier {
 		if (pendingData == null) greenlogCounterSnapshot.attachTo(petData, null);
 		petData.put("message", gameMessage);
 		// A new collection log slot proves a first copy, even when it went to Probita.
-		petData.put("obtained", kind != Kind.WOULD_HAVE || newLogEntry);
+		petData.put("obtained", !wouldHave || newLogEntry);
 		if (petName != null && !petName.isEmpty()) petData.put("petName", petName);
 		if (killCount != null && !killCount.isEmpty()) petData.put("killCount", killCount);
 		if (petName == null) log.debug("Pet sent without a name after {} ticks: {}", ticksWaited, gameMessage);

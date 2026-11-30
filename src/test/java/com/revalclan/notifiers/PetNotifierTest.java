@@ -12,17 +12,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import net.runelite.api.Client;
-import net.runelite.api.Item;
-import net.runelite.api.ItemComposition;
-import net.runelite.api.ItemContainer;
-import net.runelite.api.NPC;
 import net.runelite.api.Player;
 import net.runelite.api.ScriptID;
 import net.runelite.api.WorldType;
 import net.runelite.api.coords.WorldPoint;
-import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.VarClientID;
-import net.runelite.client.game.ItemManager;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -44,7 +38,6 @@ public class PetNotifierTest {
 	@Mock private EventFilterManager filters;
 	@Mock private GreenlogCounterSnapshot counters;
 	@Mock private WebhookService webhooks;
-	@Mock private ItemManager itemManager;
 	@Mock private Player localPlayer;
 	@InjectMocks private PetNotifier pets;
 	private int dropCounter;
@@ -150,11 +143,10 @@ public class PetNotifierTest {
 		assertNull("a stripped count is no milestone", pet.get("killCount"));
 	}
 
-	@Test public void readsTheSomethingSpecialLineWithOrWithoutPronounAndChannelPrefix() {
+	@Test public void readsTheSomethingSpecialLineWithOrWithoutPronoun() {
 		for (String line : new String[] {
 			"Alice feels like acquired something special: Abyssal orphan",
 			"Alice feels like she's acquired something special: Abyssal orphan",
-			"[Reval] Alice feels like they've acquired something special: Abyssal orphan",
 		}) {
 			sent.clear();
 			pets.onChatMessage(FOLLOW);
@@ -290,44 +282,6 @@ public class PetNotifierTest {
 		pets.onChatMessage(FOLLOW);
 		pets.onScript(ScriptID.NOTIFICATION_START);
 		pets.onScript(ScriptID.NOTIFICATION_DELAY);
-		assertNull(only().get("petName"));
-	}
-
-	// ---- Physical evidence when no line names it ----
-
-	@Test public void namesANewFollower() {
-		NPC old = mock(NPC.class);
-		when(old.getId()).thenReturn(1);
-		NPC chick = mock(NPC.class);
-		when(chick.getId()).thenReturn(4002);
-		when(chick.getName()).thenReturn("Chompy chick");
-		when(client.getFollower()).thenReturn(old);
-		pets.onChatMessage(FOLLOW);
-		when(client.getFollower()).thenReturn(chick);
-		assertEquals("Chompy chick", only().get("petName"));
-	}
-
-	@Test public void namesThePetThatAppearedInTheBackpack() {
-		ItemContainer inventory = mock(ItemContainer.class);
-		when(client.getItemContainer(InventoryID.INV)).thenReturn(inventory);
-		ItemComposition gull = mock(ItemComposition.class);
-		when(gull.getName()).thenReturn("Gull");
-		ItemComposition rock = mock(ItemComposition.class);
-		when(rock.getName()).thenReturn("Pet rock");
-		when(itemManager.getItemComposition(31285)).thenReturn(gull);
-		when(itemManager.getItemComposition(3695)).thenReturn(rock);
-		when(inventory.getItems()).thenReturn(new Item[] {new Item(3695, 1)});
-		pets.onChatMessage(BACKPACK);
-		when(inventory.getItems()).thenReturn(new Item[] {new Item(3695, 1), new Item(31285, 1)});
-		assertEquals("Gull", only().get("petName"));
-	}
-
-	@Test public void aDuplicateNeverTakesItsNameFromTheFollower() {
-		NPC chick = mock(NPC.class);
-		when(chick.getId()).thenReturn(4002);
-		when(chick.getName()).thenReturn("Chompy chick");
-		pets.onChatMessage(WOULD);
-		when(client.getFollower()).thenReturn(chick);
 		assertNull(only().get("petName"));
 	}
 
