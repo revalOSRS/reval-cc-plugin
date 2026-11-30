@@ -122,7 +122,7 @@ public class PetNotifier extends BaseNotifier {
 		if (collection.find()) offerItemName(collection.group("item"), true);
 	}
 
-	/** Clan, group ironman and guest clan system broadcasts. */
+	/** Clan system broadcasts; only lines about the local player are used. */
 	public void onClanNotification(String message) {
 		if (!isEnabled()) return;
 

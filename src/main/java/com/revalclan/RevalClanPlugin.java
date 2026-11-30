@@ -504,10 +504,7 @@ public class RevalClanPlugin extends Plugin {
 			clueNotifier.onChatMessage(cleanMessage);
 			combatAchievementNotifier.onChatMessage(cleanMessage);
 			collectionNotifier.onChatMessage(cleanMessage);
-		} else if (type == ChatMessageType.CLAN_MESSAGE
-			|| type == ChatMessageType.CLAN_GIM_MESSAGE
-			|| type == ChatMessageType.CLAN_GUEST_MESSAGE) {
-			// System broadcasts only; each names the player, so only our own lines are used
+		} else if (type == ChatMessageType.CLAN_MESSAGE) {
 			petNotifier.onClanNotification(cleanMessage);
 		}
 	}
