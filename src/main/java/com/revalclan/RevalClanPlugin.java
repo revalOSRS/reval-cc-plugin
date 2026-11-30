@@ -458,11 +458,15 @@ public class RevalClanPlugin extends Plugin {
 
 	/**
 	 * Handles collection log script events to track obtained items
-	 * Script 4100 fires when collection log opens and for each item
+	 * Script 4100 fires when collection log opens and for each item;
+	 * the notification scripts carry the collection log popup
 	 */
 	@Subscribe
 	public void onScriptPreFired(ScriptPreFired preFired) {
 		if (!clanMembership.isMember()) return;
+
+		// Collection log popup: can name a pet when no chat line does
+		petNotifier.onScript(preFired.getScriptId());
 
 		if (preFired.getScriptId() == 4100) {
 			try {
@@ -500,7 +504,11 @@ public class RevalClanPlugin extends Plugin {
 			clueNotifier.onChatMessage(cleanMessage);
 			combatAchievementNotifier.onChatMessage(cleanMessage);
 			collectionNotifier.onChatMessage(cleanMessage);
-		} else if (type == ChatMessageType.CLAN_MESSAGE) {
+		} else if (type == ChatMessageType.CLAN_MESSAGE
+			|| type == ChatMessageType.CLAN_GIM_MESSAGE
+			|| type == ChatMessageType.CLAN_GUEST_MESSAGE
+			|| type == ChatMessageType.FRIENDSCHATNOTIFICATION) {
+			// System broadcasts only; each names the player, so only our own lines are used
 			petNotifier.onClanNotification(cleanMessage);
 		}
 	}
