@@ -458,11 +458,15 @@ public class RevalClanPlugin extends Plugin {
 
 	/**
 	 * Handles collection log script events to track obtained items
-	 * Script 4100 fires when collection log opens and for each item
+	 * Script 4100 fires when collection log opens and for each item;
+	 * the notification scripts carry the collection log popup
 	 */
 	@Subscribe
 	public void onScriptPreFired(ScriptPreFired preFired) {
 		if (!clanMembership.isMember()) return;
+
+		// Collection log popup: can name a pet when no chat line does
+		petNotifier.onScript(preFired.getScriptId());
 
 		if (preFired.getScriptId() == 4100) {
 			try {
