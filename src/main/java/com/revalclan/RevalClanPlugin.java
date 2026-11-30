@@ -506,8 +506,7 @@ public class RevalClanPlugin extends Plugin {
 			collectionNotifier.onChatMessage(cleanMessage);
 		} else if (type == ChatMessageType.CLAN_MESSAGE
 			|| type == ChatMessageType.CLAN_GIM_MESSAGE
-			|| type == ChatMessageType.CLAN_GUEST_MESSAGE
-			|| type == ChatMessageType.FRIENDSCHATNOTIFICATION) {
+			|| type == ChatMessageType.CLAN_GUEST_MESSAGE) {
 			// System broadcasts only; each names the player, so only our own lines are used
 			petNotifier.onClanNotification(cleanMessage);
 		}
