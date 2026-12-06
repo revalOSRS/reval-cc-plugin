@@ -416,6 +416,7 @@ public class RevalClanPlugin extends Plugin {
 				? response.getAsJsonObject("changes") : null;
 			eventFilterManager.onServerVersion(changeVersion(changes, "filters"));
 			announcementService.onServerVersion(changeVersion(changes, "notifications"));
+			if (revalPanel != null) revalPanel.onAccountReady();
 		});
 	}
 
