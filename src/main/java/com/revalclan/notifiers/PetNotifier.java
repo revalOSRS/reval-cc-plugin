@@ -66,6 +66,9 @@ public class PetNotifier extends BaseNotifier {
 
 	private static final Pattern SOURCE_SUFFIX = Pattern.compile("\\s+from\\s+.+$", Pattern.CASE_INSENSITIVE);
 
+	private static final Pattern INT_SET = Pattern.compile("<(int_\\d+)=(-?\\d+)>");
+	private static final Pattern INT_GET = Pattern.compile("<(int_\\d+)(:spacer)?>");
+
 	private static final String POPUP_PREFIX = "New item:";
 
 	/** How long to wait for a name after the personal message before sending without one. */
@@ -123,8 +126,9 @@ public class PetNotifier extends BaseNotifier {
 	}
 
 	/** Clan system broadcasts; only lines about the local player are used. */
-	public void onClanNotification(String message) {
+	public void onClanNotification(String raw) {
 		if (!isEnabled()) return;
+		String message = expandBroadcast(raw);
 
 		Matcher collection = CLAN_COLLECTION_LOG_PATTERN.matcher(message);
 		if (collection.matches()) {
@@ -267,6 +271,28 @@ public class PetNotifier extends BaseNotifier {
 	private static boolean looksLikePetBroadcast(String message) {
 		String lower = message.toLowerCase(Locale.ROOT);
 		return lower.contains(" followed") || lower.contains("backpack") || lower.contains("something special");
+	}
+
+	/**
+	 * Since the 2026-11-18 game update clan broadcasts are text templates: numbers are set and
+	 * printed through tags ("at <int_0=5107><int_0:spacer> levels") and the pronoun is a
+	 * switch tag. Print the numbers like the client does, drop the other tags and the double
+	 * spaces they leave behind.
+	 */
+	static String expandBroadcast(String raw) {
+		if (raw == null) return "";
+		Map<String, Long> ints = new HashMap<>();
+		Matcher set = INT_SET.matcher(raw);
+		while (set.find()) ints.put(set.group(1), Long.parseLong(set.group(2)));
+		Matcher get = INT_GET.matcher(set.replaceAll(""));
+		StringBuffer out = new StringBuffer();
+		while (get.find()) {
+			Long value = ints.get(get.group(1));
+			String text = value == null ? "" : get.group(2) != null ? String.format(Locale.ROOT, "%,d", value) : value.toString();
+			get.appendReplacement(out, text);
+		}
+		get.appendTail(out);
+		return clean(out.toString()).replaceAll("\\s+", " ");
 	}
 
 	private static String clean(String text) {

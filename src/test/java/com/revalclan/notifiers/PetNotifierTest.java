@@ -285,6 +285,32 @@ public class PetNotifierTest {
 		assertNull(only().get("petName"));
 	}
 
+	// ---- Broadcasts as text templates (since the 2026-11-18 game update) ----
+
+	@Test public void readsATemplatedBroadcastWithItsCount() {
+		when(localPlayer.getName()).thenReturn("z 0nk");
+		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("<img=2>z\u00A00nk has a funny feeling like <switch,int_1,he's,she's,they're> being followed:"
+			+ " Dom at <int_0=5107><int_0:spacer> levels from Doom of Mokhaiotl.");
+		Map<String, Object> pet = only();
+		assertEquals("Dom", pet.get("petName"));
+		assertEquals("5,107 levels", pet.get("killCount"));
+	}
+
+	@Test public void readsABroadcastWhoseTagsLeftDoubleSpaces() {
+		pets.onChatMessage(WOULD);
+		pets.onClanNotification("Alice has a funny feeling like  would have been followed: Chompy chick at  kills.");
+		Map<String, Object> pet = only();
+		assertEquals("Chompy chick", pet.get("petName"));
+		assertNull(pet.get("killCount"));
+	}
+
+	@Test public void expandsTemplateNumbers() {
+		assertEquals("Bones (44 coins)", PetNotifier.expandBroadcast("Bones<int_0=44> (<int_0:spacer> coins)"));
+		assertEquals("at 12000 XP", PetNotifier.expandBroadcast("at <int_3=12000><int_3> XP"));
+		assertEquals("at kills", PetNotifier.expandBroadcast("at <int_0:spacer> kills"));
+	}
+
 	@Test public void parsesMilestones() {
 		assertEquals("4,001 kills", PetNotifier.parseMilestone("4,001 kills."));
 		assertEquals("38 killcount", PetNotifier.parseMilestone("38 killcount from Zulrah."));
