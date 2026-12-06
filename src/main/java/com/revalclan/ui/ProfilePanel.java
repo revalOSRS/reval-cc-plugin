@@ -46,6 +46,8 @@ public class ProfilePanel extends JPanel {
 	private Runnable onOpenRanks;
 	private Runnable onSyncGuide;
 	private Consumer<AccountResponse.AccountData> onAccountLoaded;
+	/** The logged-in player's own profile failed to load (e.g. a new member whose account LOGIN has not created yet). */
+	private boolean ownLoadFailed;
 
 	private AccountResponse.AccountData currentAccount;
 	private PointsAlbumWindow albumWindow;
@@ -142,6 +144,7 @@ public class ProfilePanel extends JPanel {
 		accountScope.cancel();
 		accountScope = new RequestScope();
 		isLoading = false;
+		ownLoadFailed = false;
 		currentAccount = null;
 		pointsLog = null;
 		if (accountRetry != null) { accountRetry.stop(); accountRetry = null; }
@@ -207,6 +210,7 @@ public class ProfilePanel extends JPanel {
 				SwingUtilities.invokeLater(() -> {
 					if (!viewScope.isActive() || !owner.isActive()) return;
 					isLoading = false;
+					if (own) ownLoadFailed = false;
 					currentAccount = response.getData();
 					if (currentAccount != null) {
 						pointsLog = currentAccount.getPointsLog();
@@ -219,10 +223,18 @@ public class ProfilePanel extends JPanel {
 				SwingUtilities.invokeLater(() -> {
 					if (!viewScope.isActive() || !owner.isActive()) return;
 					isLoading = false;
+					if (own) ownLoadFailed = true;
 					showError(error.getMessage() != null ? error.getMessage() : fallbackError);
 				});
 			}
 		);
+	}
+
+	/** Reloads the own profile only when its last load failed; true when it did. */
+	public boolean retryIfFailed() {
+		if (!ownLoadFailed) return false;
+		refresh();
+		return true;
 	}
 
 	public void refresh() {

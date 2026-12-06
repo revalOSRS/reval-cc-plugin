@@ -471,6 +471,18 @@ public class RevalPanel extends PluginPanel {
 		});
 	}
 
+	/**
+	 * The server accepted LOGIN or a session heartbeat, so it has this account. A new
+	 * member's first profile request can beat LOGIN to the server and 404: load it again.
+	 */
+	public void onAccountReady() {
+		SwingUtilities.invokeLater(() -> {
+			if (disposed || !clanValidated || !profilePanel.retryIfFailed()) return;
+			memberTabsLoaded.clear();
+			loadSelectedTab(false);
+		});
+	}
+
 	public void onLoggedOut() {
 		SwingUtilities.invokeLater(() -> {
 			if (disposed) return;
