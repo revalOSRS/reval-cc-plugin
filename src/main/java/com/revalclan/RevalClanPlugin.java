@@ -505,7 +505,8 @@ public class RevalClanPlugin extends Plugin {
 			combatAchievementNotifier.onChatMessage(cleanMessage);
 			collectionNotifier.onChatMessage(cleanMessage);
 		} else if (type == ChatMessageType.CLAN_MESSAGE) {
-			petNotifier.onClanNotification(cleanMessage);
+			// Raw: clan broadcasts carry their numbers in template tags that removeTags would drop
+			petNotifier.onClanNotification(event.getMessage());
 		}
 	}
 
