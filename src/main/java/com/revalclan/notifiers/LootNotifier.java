@@ -63,11 +63,25 @@ public class LootNotifier extends BaseNotifier {
 	private final Map<String, Integer> recentClogItems = new HashMap<>();
 
 	/**
-	 * Item → tick it was last announced, matched or not. The personal line and the clan
-	 * broadcast both fire for one obtain: a second announcement this close is that same
-	 * obtain, so it can never mark a later repeat drop.
+	 * Item → its last announcement, matched or not. The personal line and the clan broadcast
+	 * both fire for one obtain, so the other source's line close behind it is that same obtain
+	 * and can never mark a later repeat drop. Two lines from the same source, or broadcasts with
+	 * different totals, are two slots that share a name.
 	 */
-	private final Map<String, Integer> clogAnnouncedAt = new HashMap<>();
+	private final Map<String, ClogAnnouncement> lastClogAnnouncement = new HashMap<>();
+
+	private static class ClogAnnouncement {
+		final int tick;
+		/** "personal", or the clan broadcast's "have/total" count ("" when it was stripped). */
+		final String source;
+
+		ClogAnnouncement(int tick, String source) {
+			this.tick = tick;
+			this.source = source;
+		}
+	}
+
+	private static final String PERSONAL_LINE = "personal";
 
 	/** Item id → observed self-drop by the local player. */
 	private final Map<Integer, ObservedInflow> recentSelfDrops = new HashMap<>();
@@ -125,8 +139,8 @@ public class LootNotifier extends BaseNotifier {
 
 	private int tickCounter = 0;
 
-	/** Set while a payload is sent: the name captured when it was queued. */
-	private String sendingAs;
+	/** Set while a held payload is sent: the metadata captured when it was queued. */
+	private Map<String, Object> sendingMetadata;
 
 	private static class PendingLoot {
 		final Map<String, Object> lootData;
@@ -134,11 +148,12 @@ public class LootNotifier extends BaseNotifier {
 		final int lootTick;
 		final int sendOnTick;
 		final RaidPartyTracker.Snapshot snapshot;
-		final String playerName;
+		/** Who, where and on which world the drop happened: a hop or logout can come before the send. */
+		final Map<String, Object> metadata;
 
-		PendingLoot(Map<String, Object> lootData, List<Map<String, Object>> items, int lootTick, int sendOnTick, RaidPartyTracker.Snapshot snapshot, String playerName) {
+		PendingLoot(Map<String, Object> lootData, List<Map<String, Object>> items, int lootTick, int sendOnTick, RaidPartyTracker.Snapshot snapshot, Map<String, Object> metadata) {
 			this.lootData = lootData;
-			this.playerName = playerName;
+			this.metadata = metadata;
 			this.items = items;
 			this.lootTick = lootTick;
 			this.sendOnTick = sendOnTick;
@@ -493,7 +508,7 @@ public class LootNotifier extends BaseNotifier {
 	public void reset() {
 		pendingLoot.clear();
 		recentClogItems.clear();
-		clogAnnouncedAt.clear();
+		lastClogAnnouncement.clear();
 		recentSelfDrops.clear();
 		recentUnequips.clear();
 		equipmentSnapshot.clear();
@@ -575,7 +590,7 @@ public class LootNotifier extends BaseNotifier {
 		// Track "New item added to your collection log: X" for the buffered loot flag
 		Matcher clogMatcher = COLLECTION_LOG_PATTERN.matcher(message);
 		if (clogMatcher.find()) {
-			recordClogAnnouncement(clogMatcher.group("item"));
+			recordClogAnnouncement(clogMatcher.group("item"), PERSONAL_LINE);
 			return;
 		}
 
@@ -599,15 +614,16 @@ public class LootNotifier extends BaseNotifier {
 		for (PendingLoot pending : held) send(pending);
 	}
 
-	/** Name the payload goes out under: a logout flush runs after the local player is gone. */
+	/** A held payload goes out with the metadata of the moment it dropped. */
 	@Override
-	protected String getPlayerName() {
-		return sendingAs != null ? sendingAs : super.getPlayerName();
+	protected void addEventMetadata(String eventType, Map<String, Object> data, boolean includeContainers) {
+		if (sendingMetadata != null) data.putAll(sendingMetadata);
+		else super.addEventMetadata(eventType, data, includeContainers);
 	}
 
 	/** Mark each item with whether the game announced it as a new collection log slot, then send. */
 	private void send(PendingLoot pending) {
-		sendingAs = pending.playerName;
+		sendingMetadata = pending.metadata;
 		try {
 			boolean newlySuspect = false;
 			List<Map<String, Object>> cleanItems = new ArrayList<>();
@@ -658,7 +674,7 @@ public class LootNotifier extends BaseNotifier {
 			// Never let one payload break the tick dispatch for
 			// other pending loot or the notifiers after us
 		} finally {
-			sendingAs = null;
+			sendingMetadata = null;
 		}
 	}
 
@@ -669,13 +685,36 @@ public class LootNotifier extends BaseNotifier {
 	public void onClanNotification(String raw) {
 		if (!isEnabled()) return;
 		Matcher clog = CLAN_COLLECTION_LOG_PATTERN.matcher(expandBroadcast(raw));
-		if (clog.matches() && isLocalPlayer(clog.group("user"))) recordClogAnnouncement(clog.group("item"));
+		if (clog.matches() && isLocalPlayer(clog.group("user"))) {
+			String count = clog.group("count");
+			recordClogAnnouncement(clog.group("item"), count == null ? "" : count);
+		}
 	}
 
-	private void recordClogAnnouncement(String item) {
+	private void recordClogAnnouncement(String item, String source) {
 		String name = item.trim().toLowerCase();
-		Integer last = clogAnnouncedAt.put(name, tickCounter);
-		if (last == null || tickCounter - last > CLOG_MESSAGE_TTL_TICKS) recentClogItems.put(name, tickCounter);
+		ClogAnnouncement last = lastClogAnnouncement.put(name, new ClogAnnouncement(tickCounter, source));
+		if (last != null && tickCounter - last.tick <= CLOG_MESSAGE_TTL_TICKS && isSameObtain(last.source, source)) return;
+		recentClogItems.put(name, tickCounter);
+	}
+
+	/** One personal line and one broadcast pair up; a repeated broadcast total is the same line again. */
+	private static boolean isSameObtain(String previous, String current) {
+		boolean previousPersonal = PERSONAL_LINE.equals(previous);
+		boolean currentPersonal = PERSONAL_LINE.equals(current);
+		if (previousPersonal != currentPersonal) return true;
+		return !currentPersonal && previous.equals(current);
+	}
+
+	/** Metadata of the moment the loot dropped, reused when the held payload is sent; null falls back to send time. */
+	private Map<String, Object> queuedMetadata() {
+		try {
+			Map<String, Object> metadata = new HashMap<>();
+			super.addEventMetadata(getEventType(), metadata, true);
+			return metadata;
+		} catch (Exception e) {
+			return null;
+		}
 	}
 
 	/** The game announced this item for this payload: raids keep it until the chest is opened. */
@@ -816,6 +855,6 @@ public class LootNotifier extends BaseNotifier {
 
 		// Buffer for the clog correlation window instead of sending immediately;
 		// onGameTick stamps isNewCollectionLogItem on each item and sends
-		pendingLoot.add(new PendingLoot(lootData, itemsList, tickCounter, tickCounter + LOOT_BUFFER_TICKS, snapshot, getPlayerName()));
+		pendingLoot.add(new PendingLoot(lootData, itemsList, tickCounter, tickCounter + LOOT_BUFFER_TICKS, snapshot, queuedMetadata()));
 	}
 }

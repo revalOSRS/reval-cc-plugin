@@ -28,9 +28,16 @@ public class LootNotifierTest {
 	@org.mockito.Mock private GreenlogCounterSnapshot greenlogCounterSnapshot;
 	@org.mockito.Mock private RaidPartyTracker raidPartyTracker;
 	@org.mockito.Mock private net.runelite.api.Client client;
+	@org.mockito.Mock private com.revalclan.util.WebhookService webhookService;
+	@org.mockito.Mock private com.revalclan.util.ClanMembership clanMembership;
 	private final List<Map<String, Object>> sent = new ArrayList<>();
+	/** Off: payloads are recorded before metadata. On: they go through the production send. */
+	private boolean productionSend;
 	@org.mockito.InjectMocks private LootNotifier notifier = new LootNotifier() {
-		@Override protected void sendNotification(Map<String, Object> data) { sent.add(data); }
+		@Override protected void sendNotification(Map<String, Object> data) {
+			if (productionSend) super.sendNotification(data);
+			else sent.add(data);
+		}
 	};
 	@Before public void setup() {
 		notifier.filterManager = new EventFilterManager(mock(okhttp3.OkHttpClient.class), new com.google.gson.Gson());
@@ -39,6 +46,7 @@ public class LootNotifierTest {
 		when(item.getName()).thenReturn("Dragon claws");
 		when(notifier.itemManager.getItemPrice(anyInt())).thenReturn(2_000_000L);
 		when(notifier.itemManager.getItemComposition(anyInt())).thenReturn(item);
+		lenient().when(client.getWorldType()).thenReturn(java.util.EnumSet.noneOf(net.runelite.api.WorldType.class));
 	}
 
 	private void ticks(int count) {
@@ -59,12 +67,17 @@ public class LootNotifierTest {
 	}
 
 	private void broadcast(String player) {
-		notifier.onClanNotification(player + " received a new collection log item: Dragon claws (<int_0=564><int_0>/<int_1=1734><int_1>)");
+		broadcast(player, 564);
+	}
+
+	private void broadcast(String player, int have) {
+		notifier.onClanNotification(player + " received a new collection log item: Dragon claws (<int_0=" + have + "><int_0>/<int_1=1734><int_1>)");
 	}
 
 	private void asLocalPlayer(String name) {
 		net.runelite.api.Player player = mock(net.runelite.api.Player.class);
 		when(player.getName()).thenReturn(name);
+		lenient().when(player.getWorldLocation()).thenReturn(new net.runelite.api.coords.WorldPoint(3200, 3200, 0));
 		when(client.getLocalPlayer()).thenReturn(player);
 	}
 
@@ -82,8 +95,10 @@ public class LootNotifierTest {
 			"Theatre of Blood", "Theatre of Blood: Hard Mode", "Tombs of Amascut: Expert Mode", "The Fractured Archive")) {
 			announce();
 			ticks(40); // The reported CoX delay was about 23 seconds.
+			int before = sent.size();
 			loot(source);
 			ticks(2);
+			assertEquals(source, before + 1, sent.size());
 			assertTrue(source, announced(sent.size() - 1));
 		}
 	}
@@ -201,15 +216,26 @@ public class LootNotifierTest {
 		assertEquals(1, sent.size());
 	}
 
-	@Test public void logoutSendsLootStillWaitingForItsAnnouncement() {
+	@Test public void logoutSendsHeldLootWithTheMetadataOfTheDrop() {
+		productionSend = true;
+		when(clanMembership.isMember()).thenReturn(true);
+		asLocalPlayer("So Mi");
+		when(client.getWorld()).thenReturn(301);
 		clawsAreAClogItem();
 		loot("Barrows");
 		ticks(3);
+		// The login screen: no local player, and the client may already show another world.
+		// Lenient: the send must not read them at all.
+		lenient().when(client.getLocalPlayer()).thenReturn(null);
+		lenient().when(client.getWorld()).thenReturn(302);
 		notifier.flushPending();
-		assertEquals(1, sent.size());
-		assertFalse(announced(0));
 		ticks(5);
-		assertEquals("Flushed loot is not sent twice", 1, sent.size());
+		org.mockito.ArgumentCaptor<Map<String, Object>> payload = org.mockito.ArgumentCaptor.forClass(Map.class);
+		verify(webhookService, times(1)).sendDataAsync(payload.capture());
+		assertEquals("So Mi", payload.getValue().get("username"));
+		assertEquals(301, payload.getValue().get("world"));
+		assertEquals(3200, payload.getValue().get("worldX"));
+		assertEquals("LOOT", payload.getValue().get("eventType"));
 	}
 
 	@Test public void heldLootKeepsAnAnnouncementFromJustBeforeTheDrop() {
@@ -229,6 +255,31 @@ public class LootNotifierTest {
 		List<?> items = (List<?>) sent.get(0).get("items");
 		assertEquals(Boolean.TRUE, ((Map<?, ?>) items.get(0)).get("isNewCollectionLogItem"));
 		assertEquals(Boolean.FALSE, ((Map<?, ?>) items.get(1)).get("isNewCollectionLogItem"));
+	}
+
+	@Test public void twoBroadcastsWithDifferentTotalsAreTwoSlots() {
+		asLocalPlayer("Alice");
+		broadcast("Alice", 564);
+		loot("Barrows");
+		ticks(2);
+		broadcast("Alice", 565);
+		loot("Barrows");
+		ticks(2);
+		assertTrue(announced(0));
+		assertTrue(announced(1));
+	}
+
+	@Test public void thePersonalLineAfterTheBroadcastIsTheSameObtain() {
+		asLocalPlayer("Alice");
+		broadcast("Alice");
+		loot("Barrows");
+		ticks(1);
+		announce();
+		ticks(1);
+		loot("Barrows");
+		ticks(2);
+		assertTrue(announced(0));
+		assertFalse(announced(1));
 	}
 
 	@Test public void theSameItemCanBeAnnouncedAgainLater() {

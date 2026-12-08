@@ -61,7 +61,7 @@ public abstract class BaseNotifier implements SessionScoped {
 	 * personal line above, players cannot switch it off for themselves.
 	 */
 	protected static final Pattern CLAN_COLLECTION_LOG_PATTERN = Pattern.compile(
-		"^(?<user>[\\w -]+?) received a new collection log item: (?<item>.+?)(?: \\([\\d,]+/[\\d,]+\\))?\\.?$",
+		"^(?<user>[\\w -]+?) received a new collection log item: (?<item>.+?)(?: \\((?<count>[\\d,]+/[\\d,]+)\\))?\\.?$",
 		Pattern.CASE_INSENSITIVE
 	);
 
@@ -158,7 +158,7 @@ public abstract class BaseNotifier implements SessionScoped {
 	 * Adds standard event metadata (type, timestamp, location, inventory, etc.) to the data map.
 	 * Must be called on the game thread where client access is safe.
 	 */
-	private void addEventMetadata(String eventType, Map<String, Object> data, boolean includeContainers) {
+	protected void addEventMetadata(String eventType, Map<String, Object> data, boolean includeContainers) {
 		data.put("eventType", eventType);
 		data.put("eventTimestamp", System.currentTimeMillis());
 		data.put("accountHash", client.getAccountHash());
