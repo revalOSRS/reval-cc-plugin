@@ -20,7 +20,7 @@ public final class PluginVersion {
 	}
 
 	public static String userAgent() {
-		return USER_AGENT_PREFIX + VERSION;
+		return USER_AGENT_PREFIX + VERSION + " (+https://github.com/revalOSRS/reval-cc-plugin)";
 	}
 
 	private static String load() {

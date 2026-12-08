@@ -1,5 +1,6 @@
 package com.revalclan.util;
 
+import com.revalclan.RevalClanConfig;
 import com.revalclan.api.RevalApiService;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
@@ -18,96 +19,109 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Uploads the clan's member list (names, ranks, rank titles, join dates) when the clan
- * Owner or a Deputy owner is logged in, so the website knows who is in the clan without
- * Wise Old Man. The list comes from the clan settings, which the game loads a few ticks
+ * Uploads the clan's member list (names, ranks, rank titles, join dates) when the clan Owner or
+ * a Deputy owner has turned on "Sync clan member list", so the website knows who is in the clan
+ * without Wise Old Man. The list comes from the clan settings, which the game loads a few ticks
  * after login for every member — no interface has to be opened.
  *
- * Sent once per login as soon as the settings are there, then every ~30 minutes while
- * still logged in; the server ignores an unchanged list apart from noting it is current.
- * Everyone below Deputy owner never sends (the server checks the rank as well).
+ * Sent as soon as the settings are complete after login, then every ~30 minutes while logged in;
+ * the server only notes an unchanged list as current. Other ranks never send (the server checks
+ * the sender as well). All state lives on the client thread.
  */
 @Slf4j
 @Singleton
 public class ClanRosterReporter {
-	/** ~30 minutes of game ticks between uploads in one login. */
+	/** ~30 minutes of game ticks between uploads, and between eligibility checks. */
 	static final int RESEND_TICKS = 3000;
-	/** Retry sooner while the settings have not loaded a member list yet. */
-	static final int EMPTY_RETRY_TICKS = 10;
+	/** ~1 minute after a failed upload. */
+	static final int RETRY_TICKS = 100;
+	/** While the settings are still loading. */
+	static final int LOADING_RETRY_TICKS = 10;
 
 	private final Client client;
 	private final ClientThread clientThread;
 	private final RevalApiService api;
+	private final RevalClanConfig config;
 
-	// Read and written on the client thread; reset() also runs at plugin start/stop.
-	private volatile int ticksUntilSend;
-	private volatile boolean notKeyHolder;
-	private volatile boolean inFlight;
-	private volatile int generation;
+	private int ticksUntilSend;
+	private boolean inFlight;
+	/** Bumped on every reset; a response for an older login is ignored. */
+	private int login;
 
 	@Inject
-	public ClanRosterReporter(Client client, ClientThread clientThread, RevalApiService api) {
+	public ClanRosterReporter(Client client, ClientThread clientThread, RevalApiService api, RevalClanConfig config) {
 		this.client = client;
 		this.clientThread = clientThread;
 		this.api = api;
+		this.config = config;
 	}
 
-	/** New login (or plugin restart): decide again, send again. */
+	/** New login, or plugin start/stop: decide again, send again. Safe from any thread. */
 	public void reset() {
-		generation++;
-		ticksUntilSend = 0;
-		notKeyHolder = false;
-		inFlight = false;
+		clientThread.invoke(() -> {
+			login++;
+			ticksUntilSend = 0;
+			inFlight = false;
+		});
 	}
 
-	/** Every game tick while the player is a proven clan member (client thread). */
+	/** Every game tick while the player is a proven clan member. */
 	public void onGameTick() {
-		if (notKeyHolder || inFlight) return;
+		if (inFlight || !config.syncClanRoster()) return;
 		if (ticksUntilSend > 0) {
 			ticksUntilSend--;
 			return;
 		}
+
 		ClanSettings settings = client.getClanSettings();
 		Player local = client.getLocalPlayer();
-		if (settings == null || local == null || local.getName() == null
-			|| !ClanMembership.CLAN_NAME.equalsIgnoreCase(settings.getName())) return;
+		long accountHash = client.getAccountHash();
+		if (settings == null || local == null || local.getName() == null || accountHash == -1
+			|| !ClanMembership.CLAN_NAME.equalsIgnoreCase(settings.getName())) {
+			ticksUntilSend = LOADING_RETRY_TICKS;
+			return;
+		}
 
 		ClanMember me = settings.findMember(local.getName());
-		if (me == null || me.getRank() == null) return;
-		if (me.getRank().getRank() < ClanRank.DEPUTY_OWNER.getRank()) {
-			notKeyHolder = true;
+		if (me == null || me.getRank() == null || me.getRank().getRank() < ClanRank.DEPUTY_OWNER.getRank()) {
+			ticksUntilSend = RESEND_TICKS; // a promotion mid-login is picked up on the next check
 			return;
 		}
 
 		List<Map<String, Object>> members = rosterMembers(settings);
-		if (members.isEmpty()) {
-			ticksUntilSend = EMPTY_RETRY_TICKS;
+		if (members == null) {
+			ticksUntilSend = LOADING_RETRY_TICKS;
 			return;
 		}
 
-		int sentGeneration = generation;
+		int sentFor = login;
 		inFlight = true;
-		api.uploadClanRoster(client.getAccountHash(), settings.getName(), members,
-			response -> finished(sentGeneration, null),
-			error -> finished(sentGeneration, error));
+		api.uploadClanRoster(accountHash, settings.getName(), members,
+			response -> finished(sentFor, RESEND_TICKS),
+			error -> {
+				log.debug("Clan roster upload failed: {}", error.getMessage());
+				finished(sentFor, RETRY_TICKS);
+			});
 	}
 
-	private void finished(int sentGeneration, Exception error) {
+	private void finished(int sentFor, int nextIn) {
 		clientThread.invokeLater(() -> {
-			if (sentGeneration != generation) return;
+			if (sentFor != login) return;
 			inFlight = false;
-			ticksUntilSend = RESEND_TICKS;
-			if (error != null) log.debug("Clan roster upload failed: {}", error.getMessage());
+			ticksUntilSend = nextIn;
 		});
 	}
 
-	/** The request's member list, as the game lists it. */
+	/**
+	 * The request's member list, as the game lists it, or null while it is not complete: the
+	 * server treats a missing member as one who left, so a partial list is never sent.
+	 */
 	static List<Map<String, Object>> rosterMembers(ClanSettings settings) {
 		List<ClanMember> members = settings.getMembers();
-		List<Map<String, Object>> out = new ArrayList<>(members == null ? 0 : members.size());
-		if (members == null) return out;
+		if (members == null || members.isEmpty()) return null;
+		List<Map<String, Object>> out = new ArrayList<>(members.size());
 		for (ClanMember member : members) {
-			if (member == null || member.getName() == null || member.getRank() == null) continue;
+			if (member == null || member.getName() == null || member.getRank() == null) return null;
 			Map<String, Object> entry = new LinkedHashMap<>();
 			entry.put("name", member.getName());
 			entry.put("rank", member.getRank().getRank());

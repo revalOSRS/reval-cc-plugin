@@ -1,5 +1,6 @@
 package com.revalclan.util;
 
+import com.revalclan.RevalClanConfig;
 import com.revalclan.api.RevalApiService;
 import net.runelite.api.Client;
 import net.runelite.api.Player;
@@ -28,6 +29,7 @@ public class ClanRosterReporterTest {
 	private final ClientThread clientThread = mock(ClientThread.class);
 	private final RevalApiService api = mock(RevalApiService.class);
 	private final ClanSettings settings = mock(ClanSettings.class);
+	private final RevalClanConfig config = mock(RevalClanConfig.class);
 	private ClanRosterReporter reporter;
 
 	private static ClanMember member(String name, ClanRank rank, LocalDate joined) {
@@ -39,8 +41,10 @@ public class ClanRosterReporterTest {
 	}
 
 	@Before public void setUp() {
-		reporter = new ClanRosterReporter(client, clientThread, api);
+		reporter = new ClanRosterReporter(client, clientThread, api, config);
+		when(config.syncClanRoster()).thenReturn(true);
 		doAnswer(inv -> { ((Runnable) inv.getArgument(0)).run(); return null; }).when(clientThread).invokeLater(any(Runnable.class));
+		doAnswer(inv -> { ((Runnable) inv.getArgument(0)).run(); return null; }).when(clientThread).invoke(any(Runnable.class));
 		Player local = mock(Player.class);
 		when(local.getName()).thenReturn("The Owner");
 		when(client.getLocalPlayer()).thenReturn(local);
@@ -83,43 +87,87 @@ public class ClanRosterReporterTest {
 		verify(api, times(2)).uploadClanRoster(anyLong(), any(), any(), any(), any());
 	}
 
-	@Test public void regularMemberNeverSendsThisLogin() {
-		roster(member("The Owner", new ClanRank(100), null));
-		for (int i = 0; i < 5; i++) reporter.onGameTick();
-		verify(api, never()).uploadClanRoster(anyLong(), any(), any(), any(), any());
+	private void tick(int n) { for (int i = 0; i < n; i++) reporter.onGameTick(); }
+	private void verifyUploads(int n) { verify(api, times(n)).uploadClanRoster(anyLong(), any(), any(), any(), any()); }
+
+	@Test public void nothingIsSentUntilTheOptionIsOn() {
+		when(config.syncClanRoster()).thenReturn(false);
+		roster(member("The Owner", ClanRank.OWNER, null));
+		tick(5);
+		verifyUploads(0);
+		when(config.syncClanRoster()).thenReturn(true);
+		reporter.onGameTick();
+		verifyUploads(1);
 	}
 
-	@Test public void waitsForTheSettingsAndIgnoresOtherClans() {
+	@Test public void aRegularMemberDoesNotSendButAPromotionIsPickedUpLater() {
+		ClanMember me = member("The Owner", new ClanRank(100), null);
+		roster(me);
+		tick(5);
+		verifyUploads(0);
+		when(me.getRank()).thenReturn(ClanRank.DEPUTY_OWNER);
+		tick(ClanRosterReporter.RESEND_TICKS);
+		verifyUploads(1);
+	}
+
+	@Test public void waitsForTheSettingsTheAccountHashAndTheRightClan() {
+		roster(member("The Owner", ClanRank.OWNER, null));
 		when(client.getClanSettings()).thenReturn(null);
 		reporter.onGameTick();
 		when(client.getClanSettings()).thenReturn(settings);
+		when(client.getAccountHash()).thenReturn(-1L);
+		tick(ClanRosterReporter.LOADING_RETRY_TICKS + 1);
+		when(client.getAccountHash()).thenReturn(42L);
 		when(settings.getName()).thenReturn("Other");
-		roster(member("The Owner", ClanRank.OWNER, null));
-		reporter.onGameTick();
-		verify(api, never()).uploadClanRoster(anyLong(), any(), any(), any(), any());
+		tick(ClanRosterReporter.LOADING_RETRY_TICKS + 1);
+		verifyUploads(0);
 		when(settings.getName()).thenReturn("Reval");
-		reporter.onGameTick();
-		verify(api).uploadClanRoster(anyLong(), any(), any(), any(), any());
+		tick(ClanRosterReporter.LOADING_RETRY_TICKS + 1);
+		verifyUploads(1);
+	}
+
+	@Test public void anIncompleteListIsNeverSentAndIsRetriedSoon() {
+		ClanMember owner = member("The Owner", ClanRank.OWNER, null);
+		ClanMember broken = member("Iron Lad", null, null);
+		roster(owner, broken);
+		tick(ClanRosterReporter.LOADING_RETRY_TICKS + 1);
+		verifyUploads(0);
+		when(broken.getRank()).thenReturn(new ClanRank(10));
+		tick(ClanRosterReporter.LOADING_RETRY_TICKS + 1);
+		verifyUploads(1);
 	}
 
 	@SuppressWarnings("unchecked")
-	@Test public void aResponseFromBeforeTheLastLoginIsIgnored() {
-		roster(member("The Owner", ClanRank.DEPUTY_OWNER, null));
+	@Test public void aFailureRetriesAfterAMinute() {
+		roster(member("The Owner", ClanRank.OWNER, null));
 		reporter.onGameTick();
 		ArgumentCaptor<Consumer> failure = ArgumentCaptor.forClass(Consumer.class);
 		verify(api).uploadClanRoster(anyLong(), any(), any(), any(), failure.capture());
-		reporter.reset();
-		reporter.onGameTick(); // new login sends straight away
-		failure.getValue().accept(new Exception("late"));
-		reporter.onGameTick(); // the old failure did not reschedule the new login's upload
-		verify(api, times(2)).uploadClanRoster(anyLong(), any(), any(), any(), any());
+		failure.getValue().accept(new Exception("timeout"));
+		tick(ClanRosterReporter.RETRY_TICKS);
+		verifyUploads(1);
+		reporter.onGameTick();
+		verifyUploads(2);
 	}
 
-	@Test public void emptyListRetriesSoon() {
-		when(settings.getMembers()).thenReturn(Collections.emptyList());
-		ClanMember owner = member("The Owner", ClanRank.OWNER, null);
-		when(settings.findMember("The Owner")).thenReturn(owner);
+	@SuppressWarnings("unchecked")
+	@Test public void aResponseFromBeforeTheLastLoginLeavesTheNewLoginAlone() {
+		roster(member("The Owner", ClanRank.DEPUTY_OWNER, null));
 		reporter.onGameTick();
-		verify(api, never()).uploadClanRoster(anyLong(), any(), any(), any(), any());
+		ArgumentCaptor<Consumer> oldFailure = ArgumentCaptor.forClass(Consumer.class);
+		verify(api).uploadClanRoster(anyLong(), any(), any(), any(), oldFailure.capture());
+		reporter.reset();
+		reporter.onGameTick(); // the new login sends straight away
+		verifyUploads(2);
+		oldFailure.getValue().accept(new Exception("late")); // must not reschedule the new login's upload
+		tick(ClanRosterReporter.RETRY_TICKS + 1);
+		verifyUploads(2);
+		ArgumentCaptor<Consumer> newSuccess = ArgumentCaptor.forClass(Consumer.class);
+		verify(api, times(2)).uploadClanRoster(anyLong(), any(), any(), newSuccess.capture(), any());
+		newSuccess.getValue().accept(null);
+		tick(ClanRosterReporter.RESEND_TICKS);
+		verifyUploads(2);
+		reporter.onGameTick();
+		verifyUploads(3);
 	}
 }
