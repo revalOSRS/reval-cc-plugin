@@ -18,21 +18,22 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Uploads the clan's member list (names, ranks, rank titles, join dates) whenever the clan Owner
- * or a Deputy owner is logged in, so the website knows who is in the clan without Wise Old Man. The list comes from the clan settings, which the game loads a few ticks
- * after login for every member — no interface has to be opened.
+ * Uploads the clan's member list (names, ranks, rank titles, join dates) once per login of the
+ * clan Owner or a Deputy owner, so the website knows who is in the clan without Wise Old Man.
+ * The list comes from the clan settings, which the game loads a few ticks after login for every
+ * member — no interface has to be opened.
  *
- * Sent as soon as the settings are complete after login, then every ~30 minutes while logged in;
- * the server only notes an unchanged list as current. Other ranks never send (the server checks
- * the sender as well). All state lives on the client thread.
+ * Sent as soon as the settings are complete; a failed upload is retried a few times, a minute
+ * apart. Other ranks never send (the server checks the sender as well). All state lives on the
+ * client thread.
  */
 @Slf4j
 @Singleton
 public class ClanRosterReporter {
-	/** ~30 minutes of game ticks between uploads, and between eligibility checks. */
-	static final int RESEND_TICKS = 3000;
 	/** ~1 minute after a failed upload. */
 	static final int RETRY_TICKS = 100;
+	/** Uploads tried per login before giving up until the next one. */
+	static final int MAX_ATTEMPTS = 5;
 	/** While the settings are still loading. */
 	static final int LOADING_RETRY_TICKS = 10;
 
@@ -41,6 +42,9 @@ public class ClanRosterReporter {
 	private final RevalApiService api;
 
 	private int ticksUntilSend;
+	private int attempts;
+	/** Sent, or nothing to send (not a key holder), for this login. */
+	private boolean done;
 	private boolean inFlight;
 	/** Bumped on every reset; a response for an older login is ignored. */
 	private int login;
@@ -52,18 +56,20 @@ public class ClanRosterReporter {
 		this.api = api;
 	}
 
-	/** New login, or plugin start/stop: decide again, send again. Safe from any thread. */
+	/** New login, or plugin start/stop: decide and send again. Safe from any thread. */
 	public void reset() {
 		clientThread.invoke(() -> {
 			login++;
 			ticksUntilSend = 0;
+			attempts = 0;
+			done = false;
 			inFlight = false;
 		});
 	}
 
 	/** Every game tick while the player is a proven clan member. */
 	public void onGameTick() {
-		if (inFlight) return;
+		if (done || inFlight) return;
 		if (ticksUntilSend > 0) {
 			ticksUntilSend--;
 			return;
@@ -84,7 +90,7 @@ public class ClanRosterReporter {
 			return;
 		}
 		if (!isUploaderRank(me.getRank())) {
-			ticksUntilSend = RESEND_TICKS; // a promotion mid-login is picked up on the next check
+			done = true; // a promotion is picked up on the next login
 			return;
 		}
 
@@ -96,11 +102,12 @@ public class ClanRosterReporter {
 
 		int sentFor = login;
 		inFlight = true;
+		attempts++;
 		api.uploadClanRoster(accountHash, settings.getName(), members,
-			response -> finished(sentFor, RESEND_TICKS),
+			response -> finished(sentFor, true),
 			error -> {
 				log.debug("Clan roster upload failed: {}", error.getMessage());
-				finished(sentFor, RETRY_TICKS);
+				finished(sentFor, false);
 			});
 	}
 
@@ -109,11 +116,12 @@ public class ClanRosterReporter {
 		return ClanRank.DEPUTY_OWNER.equals(rank) || ClanRank.OWNER.equals(rank);
 	}
 
-	private void finished(int sentFor, int nextIn) {
+	private void finished(int sentFor, boolean ok) {
 		clientThread.invokeLater(() -> {
 			if (sentFor != login) return;
 			inFlight = false;
-			ticksUntilSend = nextIn;
+			done = ok || attempts >= MAX_ATTEMPTS;
+			ticksUntilSend = RETRY_TICKS;
 		});
 	}
 
