@@ -10,6 +10,7 @@ import com.revalclan.api.admin.AdminLoginRequest;
 import com.revalclan.api.admin.PendingRankChangesResponse;
 import com.revalclan.api.competitions.*;
 import com.revalclan.api.announcements.AnnouncementsResponse;
+import com.revalclan.api.clanroster.ClanRosterResponse;
 import com.revalclan.api.common.ApiEndpoints;
 import com.revalclan.api.common.ApiResponse;
 import com.revalclan.api.notifications.NotificationAckResponse;
@@ -289,6 +290,15 @@ public class RevalApiService {
         body.put("notificationIds", notificationIds);
         post(ApiEndpoints.NOTIFICATIONS_ACK, gson.toJson(body),
             NotificationAckResponse.class, onSuccess, onError);
+    }
+
+    public void uploadClanRoster(long accountHash, String clanName, List<Map<String, Object>> members,
+                                 Consumer<ClanRosterResponse> onSuccess, Consumer<Exception> onError) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("accountHash", String.valueOf(accountHash));
+        body.put("clanName", clanName);
+        body.put("members", members);
+        post(ApiEndpoints.CLAN_ROSTER, gson.toJson(body), ClanRosterResponse.class, onSuccess, onError);
     }
 
     // ==================== CACHE MANAGEMENT ====================
