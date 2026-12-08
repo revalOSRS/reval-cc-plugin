@@ -110,6 +110,13 @@ public class ClanRosterReporterTest {
 		verifyUploads(1);
 	}
 
+	@Test public void onlyDeputyOwnerAndOwnerQualify() {
+		assertTrue(ClanRosterReporter.isUploaderRank(ClanRank.DEPUTY_OWNER));
+		assertTrue(ClanRosterReporter.isUploaderRank(ClanRank.OWNER));
+		assertFalse(ClanRosterReporter.isUploaderRank(ClanRank.JMOD));
+		assertFalse(ClanRosterReporter.isUploaderRank(ClanRank.ADMINISTRATOR));
+	}
+
 	@Test public void waitsForTheSettingsTheAccountHashAndTheRightClan() {
 		roster(member("The Owner", ClanRank.OWNER, null));
 		when(client.getClanSettings()).thenReturn(null);

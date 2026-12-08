@@ -83,7 +83,11 @@ public class ClanRosterReporter {
 		}
 
 		ClanMember me = settings.findMember(local.getName());
-		if (me == null || me.getRank() == null || me.getRank().getRank() < ClanRank.DEPUTY_OWNER.getRank()) {
+		if (me == null || me.getRank() == null) {
+			ticksUntilSend = LOADING_RETRY_TICKS;
+			return;
+		}
+		if (!isUploaderRank(me.getRank())) {
 			ticksUntilSend = RESEND_TICKS; // a promotion mid-login is picked up on the next check
 			return;
 		}
@@ -102,6 +106,11 @@ public class ClanRosterReporter {
 				log.debug("Clan roster upload failed: {}", error.getMessage());
 				finished(sentFor, RETRY_TICKS);
 			});
+	}
+
+	/** Deputy owner or Owner, exactly as the server accepts. */
+	static boolean isUploaderRank(ClanRank rank) {
+		return ClanRank.DEPUTY_OWNER.equals(rank) || ClanRank.OWNER.equals(rank);
 	}
 
 	private void finished(int sentFor, int nextIn) {
