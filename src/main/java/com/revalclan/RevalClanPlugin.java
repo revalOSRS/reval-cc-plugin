@@ -17,6 +17,7 @@ import com.revalclan.session.SessionTracker;
 import com.revalclan.session.SessionState;
 import net.runelite.client.events.ClientShutdown;
 import com.revalclan.util.ClanMembership;
+import com.revalclan.util.ClanRosterReporter;
 import com.revalclan.ui.RevalPanel;
 import com.revalclan.ui.components.SeasonalDecoration;
 import com.revalclan.ui.constants.Season;
@@ -138,6 +139,7 @@ public class RevalClanPlugin extends Plugin {
 	@Inject	private SessionTracker sessionTracker;
 	@Inject private SessionState sessionState;
 	@Inject	private ClanMembership clanMembership;
+	@Inject	private ClanRosterReporter clanRosterReporter;
 
 	@Inject	private SyncStateManager syncStateManager;
 
@@ -181,6 +183,7 @@ public class RevalClanPlugin extends Plugin {
 		wasLoggedIn = false;
 		pendingLoginNotification = false;
 		clanMembership.reset();
+		clanRosterReporter.reset();
 		sessionTracker.setOnHeartbeatResponse(this::onChanges);
 
 		clientThread.invoke(() -> {
@@ -287,6 +290,7 @@ public class RevalClanPlugin extends Plugin {
 		eventFilterManager.resetSession();
 		log.info("Reval Clan plugin stopped!");
 		clanMembership.reset();
+		clanRosterReporter.reset();
 		wasLoggedIn = false;
 
 		clientThread.invoke(() -> {
@@ -352,6 +356,7 @@ public class RevalClanPlugin extends Plugin {
 				revalApiService.resetEventsSession();
 				boolean wasInClan = clanMembership.isMember();
 				clanMembership.reset();
+				clanRosterReporter.reset();
 				pendingLoginNotification = false;
 				announcementService.reset();
 				sessionState.reset();
@@ -447,6 +452,7 @@ public class RevalClanPlugin extends Plugin {
 		petNotifier.onGameTick();
 
 		eventFilterManager.onGameTick();
+		clanRosterReporter.onGameTick();
 
 		// Server flagged our fingerprint stale — repair with a full sync. Polled
 		// here (not invokeLater from the ack) because a stale ack can arrive on a

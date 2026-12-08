@@ -45,6 +45,9 @@ public final class ApiEndpoints {
     public static final String NOTIFICATIONS = "/notifications";
     public static final String NOTIFICATIONS_ACK = "/notifications/ack";
 
+    // Clan roster (sent by the Owner / Deputy owners)
+    public static final String CLAN_ROSTER = "/clan-roster";
+
     // Admin - Rank Changes
     public static final String ADMIN_RANK_CHANGES_PENDING = "/admin/rank-changes/pending";
 
