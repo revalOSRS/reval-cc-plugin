@@ -16,12 +16,15 @@ import net.runelite.api.ItemComposition;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.game.ItemManager;
+import net.runelite.client.util.Text;
 
 import javax.inject.Inject;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.function.Consumer;
 import java.util.concurrent.CompletableFuture;
@@ -52,6 +55,50 @@ public abstract class BaseNotifier implements SessionScoped {
 		"New item added to your collection log: (?<item>.+)",
 		Pattern.CASE_INSENSITIVE
 	);
+
+	/**
+	 * The clan's new collection log slot broadcast, after {@link #expandBroadcast}. Unlike the
+	 * personal line above, players cannot switch it off for themselves.
+	 */
+	protected static final Pattern CLAN_COLLECTION_LOG_PATTERN = Pattern.compile(
+		"^(?<user>[\\w -]+?) received a new collection log item: (?<item>.+?)(?: \\([\\d,]+/[\\d,]+\\))?\\.?$",
+		Pattern.CASE_INSENSITIVE
+	);
+
+	private static final Pattern INT_SET = Pattern.compile("<(int_\\d+)=(-?\\d+)>");
+	private static final Pattern INT_GET = Pattern.compile("<(int_\\d+)(:spacer)?>");
+
+	/**
+	 * Since the 2026-11-18 game update clan broadcasts are text templates: numbers are set and
+	 * printed through tags ("at <int_0=5107><int_0:spacer> levels") and the pronoun is a
+	 * switch tag. Print the numbers like the client does, drop the other tags and the double
+	 * spaces they leave behind.
+	 */
+	static String expandBroadcast(String raw) {
+		if (raw == null) return "";
+		Map<String, Long> ints = new HashMap<>();
+		Matcher set = INT_SET.matcher(raw);
+		while (set.find()) ints.put(set.group(1), Long.parseLong(set.group(2)));
+		Matcher get = INT_GET.matcher(set.replaceAll(""));
+		StringBuffer out = new StringBuffer();
+		while (get.find()) {
+			Long value = ints.get(get.group(1));
+			String text = value == null ? "" : get.group(2) != null ? String.format(Locale.ROOT, "%,d", value) : value.toString();
+			get.appendReplacement(out, text);
+		}
+		get.appendTail(out);
+		return clean(out.toString()).replaceAll("\\s+", " ");
+	}
+
+	protected static String clean(String text) {
+		return text == null ? "" : Text.removeTags(text.replace("<br>", " ")).replace(' ', ' ').trim();
+	}
+
+	protected boolean isLocalPlayer(String name) {
+		if (client.getLocalPlayer() == null) return false;
+		String playerName = client.getLocalPlayer().getName();
+		return playerName != null && Text.toJagexName(name).equalsIgnoreCase(Text.toJagexName(playerName));
+	}
 
 	/**
 	 * Check if this notifier should be active

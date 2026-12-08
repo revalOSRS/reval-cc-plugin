@@ -27,6 +27,7 @@ public class LootNotifierTest {
 	@org.mockito.Mock private CollectionLogManager collectionLogManager;
 	@org.mockito.Mock private GreenlogCounterSnapshot greenlogCounterSnapshot;
 	@org.mockito.Mock private RaidPartyTracker raidPartyTracker;
+	@org.mockito.Mock private net.runelite.api.Client client;
 	private final List<Map<String, Object>> sent = new ArrayList<>();
 	@org.mockito.InjectMocks private LootNotifier notifier = new LootNotifier() {
 		@Override protected void sendNotification(Map<String, Object> data) { sent.add(data); }
@@ -57,6 +58,20 @@ public class LootNotifierTest {
 		notifier.onGameMessage("New item added to your collection log: Dragon claws");
 	}
 
+	private void broadcast(String player) {
+		notifier.onClanNotification(player + " received a new collection log item: Dragon claws (<int_0=564><int_0>/<int_1=1734><int_1>)");
+	}
+
+	private void asLocalPlayer(String name) {
+		net.runelite.api.Player player = mock(net.runelite.api.Player.class);
+		when(player.getName()).thenReturn(name);
+		when(client.getLocalPlayer()).thenReturn(player);
+	}
+
+	private void clawsAreAClogItem() {
+		when(collectionLogManager.getAllCollectionLogItems()).thenReturn(new java.util.HashSet<>(List.of(13652)));
+	}
+
 	private boolean announced(int index) {
 		List<?> items = (List<?>) sent.get(index).get("items");
 		return Boolean.TRUE.equals(((Map<?, ?>) items.get(0)).get("isNewCollectionLogItem"));
@@ -65,6 +80,7 @@ public class LootNotifierTest {
 	@Test public void delayedRaidRewardsKeepTheAnnouncementUntilTheChestIsOpened() {
 		for (String source : List.of("Chambers of Xeric", "Chambers of Xeric Challenge Mode",
 			"Theatre of Blood", "Theatre of Blood: Hard Mode", "Tombs of Amascut: Expert Mode", "The Fractured Archive")) {
+			notifier.reset(); // A slot is new once per account: each raid stands for a fresh session.
 			announce();
 			ticks(40); // The reported CoX delay was about 23 seconds.
 			loot(source);
@@ -130,5 +146,59 @@ public class LootNotifierTest {
 		notifier.onGameTick();
 		notifier.onGameTick();
 		assertTrue("A previous account's buffered loot must be released at logout", sent.isEmpty());
+	}
+
+	@Test public void theClanBroadcastMarksTheLocalPlayersLoot() {
+		asLocalPlayer("So\u00A0Mi");
+		broadcast("So Mi");
+		loot("Barrows");
+		ticks(2);
+		assertTrue(announced(0));
+	}
+
+	@Test public void anotherMembersBroadcastIsIgnored() {
+		asLocalPlayer("Alice");
+		broadcast("So Mi");
+		loot("Barrows");
+		ticks(2);
+		assertFalse(announced(0));
+	}
+
+	@Test public void aBroadcastAfterThePersonalLineIsTheSameObtain() {
+		asLocalPlayer("Alice");
+		announce();
+		loot("Chambers of Xeric");
+		ticks(2);
+		broadcast("Alice");
+		loot("Chambers of Xeric");
+		ticks(2);
+		assertTrue(announced(0));
+		assertFalse("A late second announcement must not mark a repeat drop", announced(1));
+	}
+
+	@Test public void clogLootWaitsForABroadcastThatTrailsTheDrop() {
+		asLocalPlayer("Alice");
+		clawsAreAClogItem();
+		loot("Barrows");
+		ticks(3);
+		assertTrue("Held while the announcement may still come", sent.isEmpty());
+		broadcast("Alice");
+		ticks(1);
+		assertTrue(announced(0));
+	}
+
+	@Test public void anUnannouncedClogDropGoesOutAfterTheWait() {
+		clawsAreAClogItem();
+		loot("Barrows");
+		ticks(4);
+		assertTrue(sent.isEmpty());
+		ticks(1);
+		assertFalse(announced(0));
+	}
+
+	@Test public void nonClogLootIsNotHeld() {
+		loot("Barrows");
+		ticks(2);
+		assertEquals(1, sent.size());
 	}
 }

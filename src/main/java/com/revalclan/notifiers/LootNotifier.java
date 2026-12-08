@@ -53,8 +53,20 @@ public class LootNotifier extends BaseNotifier {
 	/** The swap is same-tick with the loot event; slack only absorbs event ordering. */
 	private static final int UNEQUIP_SUSPECT_TICKS = 2;
 
+	/**
+	 * Loot holding a clog item the game has not announced yet waits this long from the loot
+	 * tick, so a clan broadcast that trails the drop by a tick or two still marks it.
+	 */
+	private static final int CLOG_ANNOUNCEMENT_WAIT_TICKS = 5;
+
 	/** Unmatched announcements, bounded by the game's clog slots and cleared at session reset. */
 	private final Map<String, Integer> recentClogItems = new HashMap<>();
+
+	/**
+	 * Every item announced this session. A slot is new only once, so a second announcement
+	 * (the personal line and the clan broadcast both fire) is the same obtain, never another.
+	 */
+	private final Set<String> announcedClogItems = new HashSet<>();
 
 	/** Item id → observed self-drop by the local player. */
 	private final Map<Integer, ObservedInflow> recentSelfDrops = new HashMap<>();
@@ -475,6 +487,7 @@ public class LootNotifier extends BaseNotifier {
 	public void reset() {
 		pendingLoot.clear();
 		recentClogItems.clear();
+		announcedClogItems.clear();
 		recentSelfDrops.clear();
 		recentUnequips.clear();
 		equipmentSnapshot.clear();
@@ -556,7 +569,7 @@ public class LootNotifier extends BaseNotifier {
 		// Track "New item added to your collection log: X" for the buffered loot flag
 		Matcher clogMatcher = COLLECTION_LOG_PATTERN.matcher(message);
 		if (clogMatcher.find()) {
-			recentClogItems.put(clogMatcher.group("item").trim().toLowerCase(), tickCounter);
+			recordClogAnnouncement(clogMatcher.group("item"));
 			return;
 		}
 
@@ -574,6 +587,32 @@ public class LootNotifier extends BaseNotifier {
 	}
 
 	/**
+	 * Clan broadcasts (raw, template tags intact). The new collection log slot broadcast
+	 * still reaches players who switched the personal chat line off.
+	 */
+	public void onClanNotification(String raw) {
+		if (!isEnabled()) return;
+		Matcher clog = CLAN_COLLECTION_LOG_PATTERN.matcher(expandBroadcast(raw));
+		if (clog.matches() && isLocalPlayer(clog.group("user"))) recordClogAnnouncement(clog.group("item"));
+	}
+
+	private void recordClogAnnouncement(String item) {
+		String name = item.trim().toLowerCase();
+		if (announcedClogItems.add(name)) recentClogItems.put(name, tickCounter);
+	}
+
+	/** A clog item in the payload whose announcement has not arrived (yet). */
+	private boolean awaitsClogAnnouncement(PendingLoot pending) {
+		for (Map<String, Object> item : pending.items) {
+			if (collectionLogManager.getAllCollectionLogItems().contains((Integer) item.get("id"))
+				&& !recentClogItems.containsKey(String.valueOf(item.get("name")).toLowerCase())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Flush loot payloads whose correlation window has elapsed, marking each item
 	 * with whether the game announced it as a new collection log slot
 	 */
@@ -584,7 +623,8 @@ public class LootNotifier extends BaseNotifier {
 			Iterator<PendingLoot> it = pendingLoot.iterator();
 			while (it.hasNext()) {
 				PendingLoot pending = it.next();
-				if (tickCounter >= pending.sendOnTick) {
+				if (tickCounter >= pending.sendOnTick
+					&& (tickCounter >= pending.lootTick + CLOG_ANNOUNCEMENT_WAIT_TICKS || !awaitsClogAnnouncement(pending))) {
 					// Remove before sending so a failure can never wedge the
 					// queue into retrying (and re-throwing) every tick
 					it.remove();
