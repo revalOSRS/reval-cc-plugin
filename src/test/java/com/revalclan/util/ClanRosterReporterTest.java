@@ -60,8 +60,8 @@ public class ClanRosterReporterTest {
 	}
 
 	@SuppressWarnings("unchecked")
-	@Test public void ownerSendsEveryMemberWithRankTitleAndJoinDateOncePerInterval() {
-		roster(member("The Owner", ClanRank.OWNER, LocalDate.of(2025, 10, 12)), member("Iron Lad", new ClanRank(30), null));
+	@Test public void ownerSendsEveryMemberWithRankTitleAndJoinDateOncePerLogin() {
+		roster(member("The Owner", ClanRank.OWNER, LocalDate.of(2025, 10, 12)), member("Iron\u00A0Lad", new ClanRank(30), null));
 		reporter.onGameTick();
 
 		ArgumentCaptor<List<Map<String, Object>>> sent = ArgumentCaptor.forClass(List.class);
@@ -76,24 +76,26 @@ public class ClanRosterReporterTest {
 		assertEquals("Red Topaz", members.get(1).get("title"));
 		assertFalse(members.get(1).containsKey("joinedOn"));
 
-		reporter.onGameTick(); // still in flight
 		success.getValue().accept(null);
-		for (int i = 0; i < ClanRosterReporter.RESEND_TICKS; i++) reporter.onGameTick();
-		verify(api, times(1)).uploadClanRoster(anyLong(), any(), any(), any(), any());
+		tick(10_000);
+		verifyUploads(1);
+		reporter.reset(); // next login
 		reporter.onGameTick();
-		verify(api, times(2)).uploadClanRoster(anyLong(), any(), any(), any(), any());
+		verifyUploads(2);
 	}
 
 	private void tick(int n) { for (int i = 0; i < n; i++) reporter.onGameTick(); }
 	private void verifyUploads(int n) { verify(api, times(n)).uploadClanRoster(anyLong(), any(), any(), any(), any()); }
 
-	@Test public void aRegularMemberDoesNotSendButAPromotionIsPickedUpLater() {
+	@Test public void aRegularMemberDoesNotSendAndAPromotionCountsFromTheNextLogin() {
 		ClanMember me = member("The Owner", new ClanRank(100), null);
 		roster(me);
 		tick(5);
-		verifyUploads(0);
 		when(me.getRank()).thenReturn(ClanRank.DEPUTY_OWNER);
-		tick(ClanRosterReporter.RESEND_TICKS);
+		tick(5);
+		verifyUploads(0);
+		reporter.reset();
+		reporter.onGameTick();
 		verifyUploads(1);
 	}
 
@@ -132,16 +134,17 @@ public class ClanRosterReporterTest {
 	}
 
 	@SuppressWarnings("unchecked")
-	@Test public void aFailureRetriesAfterAMinute() {
+	@Test public void aFailureIsRetriedAMinuteLaterAFewTimesAtMost() {
 		roster(member("The Owner", ClanRank.OWNER, null));
-		reporter.onGameTick();
-		ArgumentCaptor<Consumer> failure = ArgumentCaptor.forClass(Consumer.class);
-		verify(api).uploadClanRoster(anyLong(), any(), any(), any(), failure.capture());
-		failure.getValue().accept(new Exception("timeout"));
-		tick(ClanRosterReporter.RETRY_TICKS);
-		verifyUploads(1);
-		reporter.onGameTick();
-		verifyUploads(2);
+		for (int attempt = 1; attempt <= ClanRosterReporter.MAX_ATTEMPTS; attempt++) {
+			tick(ClanRosterReporter.RETRY_TICKS + 1);
+			verifyUploads(attempt);
+			ArgumentCaptor<Consumer> failure = ArgumentCaptor.forClass(Consumer.class);
+			verify(api, times(attempt)).uploadClanRoster(anyLong(), any(), any(), any(), failure.capture());
+			failure.getValue().accept(new Exception("timeout"));
+		}
+		tick(10_000);
+		verifyUploads(ClanRosterReporter.MAX_ATTEMPTS);
 	}
 
 	@SuppressWarnings("unchecked")
@@ -156,12 +159,10 @@ public class ClanRosterReporterTest {
 		oldFailure.getValue().accept(new Exception("late")); // must not reschedule the new login's upload
 		tick(ClanRosterReporter.RETRY_TICKS + 1);
 		verifyUploads(2);
-		ArgumentCaptor<Consumer> newSuccess = ArgumentCaptor.forClass(Consumer.class);
-		verify(api, times(2)).uploadClanRoster(anyLong(), any(), any(), newSuccess.capture(), any());
-		newSuccess.getValue().accept(null);
-		tick(ClanRosterReporter.RESEND_TICKS);
-		verifyUploads(2);
-		reporter.onGameTick();
+		ArgumentCaptor<Consumer> newFailure = ArgumentCaptor.forClass(Consumer.class);
+		verify(api, times(2)).uploadClanRoster(anyLong(), any(), any(), any(), newFailure.capture());
+		newFailure.getValue().accept(new Exception("timeout")); // the new login's own failure does retry
+		tick(ClanRosterReporter.RETRY_TICKS + 1);
 		verifyUploads(3);
 	}
 }
