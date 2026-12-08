@@ -135,6 +135,7 @@ public class ClanRosterReporter {
 		List<Map<String, Object>> out = new ArrayList<>(members.size());
 		for (ClanMember member : members) {
 			if (member == null || member.getName() == null || member.getRank() == null) return null;
+			if (member.getName().startsWith("[#")) continue; // the game's placeholder entries, not players
 			Map<String, Object> entry = new LinkedHashMap<>();
 			entry.put("name", member.getName());
 			entry.put("rank", member.getRank().getRank());

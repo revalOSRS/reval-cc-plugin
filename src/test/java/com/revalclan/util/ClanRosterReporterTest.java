@@ -122,6 +122,16 @@ public class ClanRosterReporterTest {
 		verifyUploads(1);
 	}
 
+	@SuppressWarnings("unchecked")
+	@Test public void placeholderEntriesAreLeftOut() {
+		roster(member("The Owner", ClanRank.OWNER, null), member("[#12345]", new ClanRank(10), null));
+		reporter.onGameTick();
+		ArgumentCaptor<List<Map<String, Object>>> sent = ArgumentCaptor.forClass(List.class);
+		verify(api).uploadClanRoster(anyLong(), any(), sent.capture(), any(), any());
+		assertEquals(1, sent.getValue().size());
+		assertEquals("The Owner", sent.getValue().get(0).get("name"));
+	}
+
 	@Test public void anIncompleteListIsNeverSentAndIsRetriedSoon() {
 		ClanMember owner = member("The Owner", ClanRank.OWNER, null);
 		ClanMember broken = member("Iron Lad", null, null);
