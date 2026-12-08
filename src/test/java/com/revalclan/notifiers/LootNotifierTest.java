@@ -80,7 +80,6 @@ public class LootNotifierTest {
 	@Test public void delayedRaidRewardsKeepTheAnnouncementUntilTheChestIsOpened() {
 		for (String source : List.of("Chambers of Xeric", "Chambers of Xeric Challenge Mode",
 			"Theatre of Blood", "Theatre of Blood: Hard Mode", "Tombs of Amascut: Expert Mode", "The Fractured Archive")) {
-			notifier.reset(); // A slot is new once per account: each raid stands for a fresh session.
 			announce();
 			ticks(40); // The reported CoX delay was about 23 seconds.
 			loot(source);
@@ -200,5 +199,47 @@ public class LootNotifierTest {
 		loot("Barrows");
 		ticks(2);
 		assertEquals(1, sent.size());
+	}
+
+	@Test public void logoutSendsLootStillWaitingForItsAnnouncement() {
+		clawsAreAClogItem();
+		loot("Barrows");
+		ticks(3);
+		notifier.flushPending();
+		assertEquals(1, sent.size());
+		assertFalse(announced(0));
+		ticks(5);
+		assertEquals("Flushed loot is not sent twice", 1, sent.size());
+	}
+
+	@Test public void heldLootKeepsAnAnnouncementFromJustBeforeTheDrop() {
+		ItemComposition whip = mock(ItemComposition.class);
+		when(whip.getName()).thenReturn("Abyssal whip");
+		when(notifier.itemManager.getItemComposition(4151)).thenReturn(whip);
+		when(collectionLogManager.getAllCollectionLogItems()).thenReturn(new java.util.HashSet<>(List.of(13652, 4151)));
+		announce();
+		ticks(9);
+		LootReceived event = mock(LootReceived.class);
+		when(event.getName()).thenReturn("Barrows");
+		when(event.getType()).thenReturn(LootRecordType.EVENT);
+		when(event.getItems()).thenReturn(List.of(new ItemStack(13652, 1), new ItemStack(4151, 1)));
+		when(raidRewardLedger.record(eq("Barrows"), anyCollection())).thenReturn(true);
+		notifier.onLootReceived(event);
+		ticks(5); // The unannounced whip holds the payload past the claws' announcement window
+		List<?> items = (List<?>) sent.get(0).get("items");
+		assertEquals(Boolean.TRUE, ((Map<?, ?>) items.get(0)).get("isNewCollectionLogItem"));
+		assertEquals(Boolean.FALSE, ((Map<?, ?>) items.get(1)).get("isNewCollectionLogItem"));
+	}
+
+	@Test public void theSameItemCanBeAnnouncedAgainLater() {
+		announce();
+		loot("Barrows");
+		ticks(2);
+		ticks(20);
+		announce();
+		loot("Barrows");
+		ticks(2);
+		assertTrue(announced(0));
+		assertTrue("A second slot with the same name, well after the first, still counts", announced(1));
 	}
 }
