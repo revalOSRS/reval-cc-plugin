@@ -1,6 +1,5 @@
 package com.revalclan.util;
 
-import com.revalclan.RevalClanConfig;
 import com.revalclan.api.RevalApiService;
 import net.runelite.api.Client;
 import net.runelite.api.Player;
@@ -29,7 +28,6 @@ public class ClanRosterReporterTest {
 	private final ClientThread clientThread = mock(ClientThread.class);
 	private final RevalApiService api = mock(RevalApiService.class);
 	private final ClanSettings settings = mock(ClanSettings.class);
-	private final RevalClanConfig config = mock(RevalClanConfig.class);
 	private ClanRosterReporter reporter;
 
 	private static ClanMember member(String name, ClanRank rank, LocalDate joined) {
@@ -41,8 +39,7 @@ public class ClanRosterReporterTest {
 	}
 
 	@Before public void setUp() {
-		reporter = new ClanRosterReporter(client, clientThread, api, config);
-		when(config.syncClanRoster()).thenReturn(true);
+		reporter = new ClanRosterReporter(client, clientThread, api);
 		doAnswer(inv -> { ((Runnable) inv.getArgument(0)).run(); return null; }).when(clientThread).invokeLater(any(Runnable.class));
 		doAnswer(inv -> { ((Runnable) inv.getArgument(0)).run(); return null; }).when(clientThread).invoke(any(Runnable.class));
 		Player local = mock(Player.class);
@@ -89,16 +86,6 @@ public class ClanRosterReporterTest {
 
 	private void tick(int n) { for (int i = 0; i < n; i++) reporter.onGameTick(); }
 	private void verifyUploads(int n) { verify(api, times(n)).uploadClanRoster(anyLong(), any(), any(), any(), any()); }
-
-	@Test public void nothingIsSentUntilTheOptionIsOn() {
-		when(config.syncClanRoster()).thenReturn(false);
-		roster(member("The Owner", ClanRank.OWNER, null));
-		tick(5);
-		verifyUploads(0);
-		when(config.syncClanRoster()).thenReturn(true);
-		reporter.onGameTick();
-		verifyUploads(1);
-	}
 
 	@Test public void aRegularMemberDoesNotSendButAPromotionIsPickedUpLater() {
 		ClanMember me = member("The Owner", new ClanRank(100), null);

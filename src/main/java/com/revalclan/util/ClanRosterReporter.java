@@ -1,6 +1,5 @@
 package com.revalclan.util;
 
-import com.revalclan.RevalClanConfig;
 import com.revalclan.api.RevalApiService;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
@@ -19,9 +18,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Uploads the clan's member list (names, ranks, rank titles, join dates) when the clan Owner or
- * a Deputy owner has turned on "Sync clan member list", so the website knows who is in the clan
- * without Wise Old Man. The list comes from the clan settings, which the game loads a few ticks
+ * Uploads the clan's member list (names, ranks, rank titles, join dates) whenever the clan Owner
+ * or a Deputy owner is logged in, so the website knows who is in the clan without Wise Old Man. The list comes from the clan settings, which the game loads a few ticks
  * after login for every member — no interface has to be opened.
  *
  * Sent as soon as the settings are complete after login, then every ~30 minutes while logged in;
@@ -41,7 +39,6 @@ public class ClanRosterReporter {
 	private final Client client;
 	private final ClientThread clientThread;
 	private final RevalApiService api;
-	private final RevalClanConfig config;
 
 	private int ticksUntilSend;
 	private boolean inFlight;
@@ -49,11 +46,10 @@ public class ClanRosterReporter {
 	private int login;
 
 	@Inject
-	public ClanRosterReporter(Client client, ClientThread clientThread, RevalApiService api, RevalClanConfig config) {
+	public ClanRosterReporter(Client client, ClientThread clientThread, RevalApiService api) {
 		this.client = client;
 		this.clientThread = clientThread;
 		this.api = api;
-		this.config = config;
 	}
 
 	/** New login, or plugin start/stop: decide again, send again. Safe from any thread. */
@@ -67,7 +63,7 @@ public class ClanRosterReporter {
 
 	/** Every game tick while the player is a proven clan member. */
 	public void onGameTick() {
-		if (inFlight || !config.syncClanRoster()) return;
+		if (inFlight) return;
 		if (ticksUntilSend > 0) {
 			ticksUntilSend--;
 			return;

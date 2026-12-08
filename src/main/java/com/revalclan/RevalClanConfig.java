@@ -115,25 +115,4 @@ public interface RevalClanConfig extends Config {
 	default boolean enableChatCommands() {
 		return true;
 	}
-
-	// ── Clan roster ────────────────────────────────────────────────────
-	@ConfigSection(
-		name = "Clan roster",
-		description = "For the clan Owner and Deputy owners only",
-		position = 6
-	)
-	String clanRosterSection = "clanRosterSection";
-
-	@ConfigItem(
-		keyName = "syncClanRoster",
-		name = "Sync clan member list",
-		description = "Clan Owner and Deputy owners only: send the clan member list to the Reval website after login and every 30 minutes, so it knows who is in the clan. Has no effect for other ranks.",
-		warning = "This sends the Reval clan member list - every member's name, rank, rank title and clan join date - "
-			+ "together with your account and IP address to api.revalosrs.ee, a server not controlled or verified by RuneLite. Continue?",
-		section = clanRosterSection,
-		position = 0
-	)
-	default boolean syncClanRoster() {
-		return false;
-	}
 }
