@@ -36,6 +36,7 @@ import com.google.gson.JsonObject;
 import okhttp3.OkHttpClient;
 import javax.inject.Named;
 import javax.inject.Singleton;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.io.IOException;
 
@@ -328,6 +329,18 @@ public class RevalClanPlugin extends Plugin {
 	@Subscribe
 	public void onClientShutdown(ClientShutdown event) {
 		event.waitFor(sessionTracker.flush());
+
+		// Loot still waiting for its collection log announcement goes out before the client closes
+		CompletableFuture<Void> heldLoot = new CompletableFuture<>();
+		clientThread.invoke(() -> {
+			try {
+				CompletableFuture.allOf(lootNotifier.flushPending().toArray(new CompletableFuture[0]))
+					.whenComplete((ignored, error) -> heldLoot.complete(null));
+			} catch (Exception e) {
+				heldLoot.complete(null);
+			}
+		});
+		event.waitFor(heldLoot);
 	}
 
 	@Subscribe
@@ -352,6 +365,8 @@ public class RevalClanPlugin extends Plugin {
 				break;
 
 			case LOGIN_SCREEN: {
+				// Before the membership cache resets: loot still waiting out its window goes out
+				lootNotifier.flushPending();
 				eventFilterManager.resetSession();
 				revalApiService.resetEventsSession();
 				boolean wasInClan = clanMembership.isMember();
@@ -514,6 +529,7 @@ public class RevalClanPlugin extends Plugin {
 		} else if (type == ChatMessageType.CLAN_MESSAGE) {
 			// Raw: clan broadcasts carry their numbers in template tags that removeTags would drop
 			petNotifier.onClanNotification(event.getMessage());
+			lootNotifier.onClanNotification(event.getMessage());
 		}
 	}
 

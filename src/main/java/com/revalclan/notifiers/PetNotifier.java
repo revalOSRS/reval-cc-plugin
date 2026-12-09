@@ -4,7 +4,6 @@ import com.revalclan.collectionlog.GreenlogCounterSnapshot;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ScriptID;
 import net.runelite.api.gameval.VarClientID;
-import net.runelite.client.util.Text;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -59,15 +58,7 @@ public class PetNotifier extends BaseNotifier {
 		Pattern.CASE_INSENSITIVE
 	);
 
-	private static final Pattern CLAN_COLLECTION_LOG_PATTERN = Pattern.compile(
-		"^(?<user>[\\w -]+?) received a new collection log item: (?<item>.+?)(?: \\([\\d,]+/[\\d,]+\\))?\\.?$",
-		Pattern.CASE_INSENSITIVE
-	);
-
 	private static final Pattern SOURCE_SUFFIX = Pattern.compile("\\s+from\\s+.+$", Pattern.CASE_INSENSITIVE);
-
-	private static final Pattern INT_SET = Pattern.compile("<(int_\\d+)=(-?\\d+)>");
-	private static final Pattern INT_GET = Pattern.compile("<(int_\\d+)(:spacer)?>");
 
 	private static final String POPUP_PREFIX = "New item:";
 
@@ -273,31 +264,6 @@ public class PetNotifier extends BaseNotifier {
 		return lower.contains(" followed") || lower.contains("backpack") || lower.contains("something special");
 	}
 
-	/**
-	 * Since the 2026-11-18 game update clan broadcasts are text templates: numbers are set and
-	 * printed through tags ("at <int_0=5107><int_0:spacer> levels") and the pronoun is a
-	 * switch tag. Print the numbers like the client does, drop the other tags and the double
-	 * spaces they leave behind.
-	 */
-	static String expandBroadcast(String raw) {
-		if (raw == null) return "";
-		Map<String, Long> ints = new HashMap<>();
-		Matcher set = INT_SET.matcher(raw);
-		while (set.find()) ints.put(set.group(1), Long.parseLong(set.group(2)));
-		Matcher get = INT_GET.matcher(set.replaceAll(""));
-		StringBuffer out = new StringBuffer();
-		while (get.find()) {
-			Long value = ints.get(get.group(1));
-			String text = value == null ? "" : get.group(2) != null ? String.format(Locale.ROOT, "%,d", value) : value.toString();
-			get.appendReplacement(out, text);
-		}
-		get.appendTail(out);
-		return clean(out.toString()).replaceAll("\\s+", " ");
-	}
-
-	private static String clean(String text) {
-		return text == null ? "" : Text.removeTags(text.replace("<br>", " ")).replace('\u00A0', ' ').trim();
-	}
 
 	/**
 	 * Set of all known pet names (case-insensitive matching)
@@ -389,11 +355,5 @@ public class PetNotifier extends BaseNotifier {
 		// Direct match, or "pet " followed by a known name
 		return PET_NAMES.contains(normalized)
 			|| (normalized.startsWith("pet ") && PET_NAMES.contains(normalized.substring(4).trim()));
-	}
-
-	private boolean isLocalPlayer(String name) {
-		if (client.getLocalPlayer() == null) return false;
-		String playerName = client.getLocalPlayer().getName();
-		return playerName != null && Text.toJagexName(name).equalsIgnoreCase(Text.toJagexName(playerName));
 	}
 }
