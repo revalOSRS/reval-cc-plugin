@@ -34,9 +34,10 @@ public class LootNotifierTest {
 	/** Off: payloads are recorded before metadata. On: they go through the production send. */
 	private boolean productionSend;
 	@org.mockito.InjectMocks private LootNotifier notifier = new LootNotifier() {
-		@Override protected void sendNotification(Map<String, Object> data) {
-			if (productionSend) super.sendNotification(data);
-			else sent.add(data);
+		@Override protected java.util.concurrent.CompletableFuture<com.google.gson.JsonObject> sendTrackedNotification(Map<String, Object> data) {
+			if (productionSend) return super.sendTrackedNotification(data);
+			sent.add(data);
+			return java.util.concurrent.CompletableFuture.completedFuture(null);
 		}
 	};
 	@Before public void setup() {
@@ -292,5 +293,54 @@ public class LootNotifierTest {
 		ticks(2);
 		assertTrue(announced(0));
 		assertTrue("A second slot with the same name, well after the first, still counts", announced(1));
+	}
+
+	@Test public void twoSlotsWithOneNameAnnouncedByBothSourcesAreTwoObtains() {
+		asLocalPlayer("Alice");
+		announce();
+		broadcast("Alice", 564);
+		loot("Barrows");
+		ticks(2);
+		announce();
+		broadcast("Alice", 565);
+		loot("Barrows");
+		ticks(2);
+		assertTrue(announced(0));
+		assertTrue(announced(1));
+	}
+
+	@Test public void twoBroadcastsBeforeEitherDropMarkBothDrops() {
+		asLocalPlayer("Alice");
+		broadcast("Alice", 564);
+		broadcast("Alice", 565);
+		loot("Barrows");
+		loot("Barrows");
+		ticks(2);
+		assertTrue(announced(0));
+		assertTrue(announced(1));
+	}
+
+	private void wearing(int... ids) {
+		net.runelite.api.ItemContainer worn = mock(net.runelite.api.ItemContainer.class);
+		net.runelite.api.Item[] items = new net.runelite.api.Item[ids.length];
+		for (int i = 0; i < ids.length; i++) items[i] = new net.runelite.api.Item(ids[i], 1);
+		when(worn.getItems()).thenReturn(items);
+		notifier.onItemContainerChanged(new net.runelite.api.events.ItemContainerChanged(net.runelite.api.gameval.InventoryID.WORN, worn));
+	}
+
+	@Test public void heldLootKeepsAGearSwapSeenRightAfterTheDrop() {
+		clawsAreAClogItem();
+		wearing(13652);
+		loot("Barrows");
+		ticks(1);
+		wearing(); // The swap that pushed the claws out lands a tick after the loot event
+		ticks(1);
+		wearing(13652);
+		ticks(1);
+		wearing(); // A later swap of the same item, outside the loot's window
+		ticks(2);
+		assertEquals(1, sent.size());
+		assertTrue(((List<?>) sent.get(0).get("items")).isEmpty());
+		assertEquals(1, ((List<?>) sent.get(0).get("suspectedItems")).size());
 	}
 }

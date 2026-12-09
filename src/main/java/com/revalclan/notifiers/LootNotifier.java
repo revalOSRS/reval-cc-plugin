@@ -5,6 +5,7 @@ import com.revalclan.collectionlog.CollectionLogManager;
 import com.revalclan.collectionlog.GreenlogCounterSnapshot;
 import com.revalclan.util.RaidPartyTracker;
 import com.revalclan.util.RaidRewardLedger;
+import com.google.gson.JsonObject;
 import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.NPC;
@@ -26,6 +27,7 @@ import net.runelite.http.api.loottracker.LootRecordType;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.regex.Matcher;
 
 @Singleton
@@ -59,29 +61,27 @@ public class LootNotifier extends BaseNotifier {
 	 */
 	private static final int CLOG_ANNOUNCEMENT_WAIT_TICKS = 5;
 
-	/** Unmatched announcements, bounded by the game's clog slots and cleared at session reset. */
-	private final Map<String, Integer> recentClogItems = new HashMap<>();
-
 	/**
-	 * Item → its last announcement, matched or not. The personal line and the clan broadcast
-	 * both fire for one obtain, so the other source's line close behind it is that same obtain
-	 * and can never mark a later repeat drop. Two lines from the same source, or broadcasts with
-	 * different totals, are two slots that share a name.
+	 * Item name → the obtains its collection log announcements stand for. The personal line and
+	 * the clan broadcast both fire for one obtain, so a line from the other source close behind
+	 * joins that obtain (even one a payload already took) and can never mark a later repeat drop.
+	 * Two lines from the same source, or broadcasts with different totals, are two slots that
+	 * share a name. Bounded by the game's clog slots and cleared at session reset.
 	 */
-	private final Map<String, ClogAnnouncement> lastClogAnnouncement = new HashMap<>();
+	private final Map<String, List<ClogObtain>> clogObtains = new HashMap<>();
 
-	private static class ClogAnnouncement {
+	private static class ClogObtain {
 		final int tick;
-		/** "personal", or the clan broadcast's "have/total" count ("" when it was stripped). */
-		final String source;
+		boolean personalLine;
+		/** The clan broadcast's "have/total" count ("" when it was stripped), or null before it arrives. */
+		String clanCount;
+		/** A sent payload's item took this obtain. */
+		boolean taken;
 
-		ClogAnnouncement(int tick, String source) {
+		ClogObtain(int tick) {
 			this.tick = tick;
-			this.source = source;
 		}
 	}
-
-	private static final String PERSONAL_LINE = "personal";
 
 	/** Item id → observed self-drop by the local player. */
 	private final Map<Integer, ObservedInflow> recentSelfDrops = new HashMap<>();
@@ -150,6 +150,9 @@ public class LootNotifier extends BaseNotifier {
 		final RaidPartyTracker.Snapshot snapshot;
 		/** Who, where and on which world the drop happened: a hop or logout can come before the send. */
 		final Map<String, Object> metadata;
+		/** Drop and unequip observations are read once, when the loot buffer ends. */
+		boolean provenanceChecked;
+		boolean newlySuspect;
 
 		PendingLoot(Map<String, Object> lootData, List<Map<String, Object>> items, int lootTick, int sendOnTick, RaidPartyTracker.Snapshot snapshot, Map<String, Object> metadata) {
 			this.lootData = lootData;
@@ -507,8 +510,7 @@ public class LootNotifier extends BaseNotifier {
 	/** Forget everything tied to the session that just ended. */
 	public void reset() {
 		pendingLoot.clear();
-		recentClogItems.clear();
-		lastClogAnnouncement.clear();
+		clogObtains.clear();
 		recentSelfDrops.clear();
 		recentUnequips.clear();
 		equipmentSnapshot.clear();
@@ -590,7 +592,7 @@ public class LootNotifier extends BaseNotifier {
 		// Track "New item added to your collection log: X" for the buffered loot flag
 		Matcher clogMatcher = COLLECTION_LOG_PATTERN.matcher(message);
 		if (clogMatcher.find()) {
-			recordClogAnnouncement(clogMatcher.group("item"), PERSONAL_LINE);
+			recordClogAnnouncement(clogMatcher.group("item"), null);
 			return;
 		}
 
@@ -608,10 +610,12 @@ public class LootNotifier extends BaseNotifier {
 	}
 
 	/** Logout: send what the wait still holds. Call before the clan membership cache resets. */
-	public void flushPending() {
+	public List<CompletableFuture<JsonObject>> flushPending() {
 		List<PendingLoot> held = new ArrayList<>(pendingLoot);
 		pendingLoot.clear();
-		for (PendingLoot pending : held) send(pending);
+		List<CompletableFuture<JsonObject>> deliveries = new ArrayList<>();
+		for (PendingLoot pending : held) deliveries.add(send(pending));
+		return deliveries;
 	}
 
 	/** A held payload goes out with the metadata of the moment it dropped. */
@@ -622,35 +626,24 @@ public class LootNotifier extends BaseNotifier {
 	}
 
 	/** Mark each item with whether the game announced it as a new collection log slot, then send. */
-	private void send(PendingLoot pending) {
+	private CompletableFuture<JsonObject> send(PendingLoot pending) {
 		sendingMetadata = pending.metadata;
 		try {
-			boolean newlySuspect = false;
+			checkProvenance(pending);
 			List<Map<String, Object>> cleanItems = new ArrayList<>();
 			List<Map<String, Object>> suspectedItems = new ArrayList<>();
 			Set<Integer> clogIds = new HashSet<>();
 
 			for (Map<String, Object> item : pending.items) {
-				// Re-check at flush — the worn-container event can land
-				// a tick after the loot event
-				if (item.get("suspectReason") == null) {
-					String reason = suspectReason((Integer) item.get("id"),
-						((Number) item.get("quantity")).intValue(), pending.lootTick);
-					if (reason != null) {
-						item.put("suspectReason", reason);
-						newlySuspect = true;
-					}
-				}
-
 				String name = String.valueOf(item.get("name")).toLowerCase();
-				boolean isNewClogSlot = announcedFor(pending, name);
-				item.put("isNewCollectionLogItem", isNewClogSlot);
+				ClogObtain obtain = announcementFor(pending, name, Collections.emptySet());
+				item.put("isNewCollectionLogItem", obtain != null);
 
 				if (item.get("suspectReason") != null) {
 					suspectedItems.add(item);
 				} else {
 					// An announcement belongs to one obtain, including two buffered drops of the same item.
-					if (isNewClogSlot) recentClogItems.remove(name);
+					if (obtain != null) obtain.taken = true;
 					cleanItems.add(item);
 					Integer id = (Integer) item.get("id");
 					if (collectionLogManager.getAllCollectionLogItems().contains(id)) clogIds.add(id);
@@ -662,17 +655,18 @@ public class LootNotifier extends BaseNotifier {
 			pending.lootData.put("items", cleanItems);
 			if (!suspectedItems.isEmpty()) {
 				pending.lootData.put("suspectedItems", suspectedItems);
-				if (newlySuspect) {
+				if (pending.newlySuspect) {
 					applyCleanTotals(pending.lootData, cleanItems);
 				}
 			}
 
 			if (!clogIds.isEmpty()) greenlogCounterSnapshot.attachTo(pending.lootData, clogIds);
 			if (pending.snapshot != null) pending.snapshot.addTo(pending.lootData);
-			sendNotification(pending.lootData);
+			return sendTrackedNotification(pending.lootData);
 		} catch (Exception ignored) {
 			// Never let one payload break the tick dispatch for
 			// other pending loot or the notifiers after us
+			return CompletableFuture.completedFuture(null);
 		} finally {
 			sendingMetadata = null;
 		}
@@ -691,19 +685,31 @@ public class LootNotifier extends BaseNotifier {
 		}
 	}
 
-	private void recordClogAnnouncement(String item, String source) {
-		String name = item.trim().toLowerCase();
-		ClogAnnouncement last = lastClogAnnouncement.put(name, new ClogAnnouncement(tickCounter, source));
-		if (last != null && tickCounter - last.tick <= CLOG_MESSAGE_TTL_TICKS && isSameObtain(last.source, source)) return;
-		recentClogItems.put(name, tickCounter);
-	}
-
-	/** One personal line and one broadcast pair up; a repeated broadcast total is the same line again. */
-	private static boolean isSameObtain(String previous, String current) {
-		boolean previousPersonal = PERSONAL_LINE.equals(previous);
-		boolean currentPersonal = PERSONAL_LINE.equals(current);
-		if (previousPersonal != currentPersonal) return true;
-		return !currentPersonal && previous.equals(current);
+	/** @param clanCount the clan broadcast's count, or null for the personal line */
+	private void recordClogAnnouncement(String item, String clanCount) {
+		boolean personal = clanCount == null;
+		List<ClogObtain> obtains = clogObtains.computeIfAbsent(item.trim().toLowerCase(), k -> new ArrayList<>());
+		obtains.removeIf(o -> o.taken && tickCounter - o.tick > CLOG_MESSAGE_TTL_TICKS);
+		for (ClogObtain o : obtains) {
+			// The same broadcast again
+			if (!personal && tickCounter - o.tick <= CLOG_MESSAGE_TTL_TICKS && clanCount.equals(o.clanCount)) return;
+		}
+		for (ClogObtain o : obtains) {
+			if (tickCounter - o.tick > CLOG_MESSAGE_TTL_TICKS) continue;
+			// The other source's line for an obtain that only has one so far
+			if (personal && !o.personalLine) {
+				o.personalLine = true;
+				return;
+			}
+			if (!personal && o.clanCount == null) {
+				o.clanCount = clanCount;
+				return;
+			}
+		}
+		ClogObtain obtain = new ClogObtain(tickCounter);
+		obtain.personalLine = personal;
+		obtain.clanCount = clanCount;
+		obtains.add(obtain);
 	}
 
 	/** Metadata of the moment the loot dropped, reused when the held payload is sent; null falls back to send time. */
@@ -717,23 +723,48 @@ public class LootNotifier extends BaseNotifier {
 		}
 	}
 
-	/** The game announced this item for this payload: raids keep it until the chest is opened. */
-	private boolean announcedFor(PendingLoot pending, String name) {
-		Integer seenTick = recentClogItems.get(name);
-		return seenTick != null
-			&& (RaidPartyTracker.raidOf((String) pending.lootData.get("source")) != null
-				|| pending.lootTick - seenTick <= CLOG_MESSAGE_TTL_TICKS);
+	/** The oldest obtain the game announced for this payload's item and nobody took: raids keep theirs until the chest is opened. */
+	private ClogObtain announcementFor(PendingLoot pending, String name, Set<ClogObtain> skip) {
+		boolean raid = RaidPartyTracker.raidOf((String) pending.lootData.get("source")) != null;
+		for (ClogObtain o : clogObtains.getOrDefault(name, Collections.emptyList())) {
+			if (!o.taken && !skip.contains(o) && (raid || pending.lootTick - o.tick <= CLOG_MESSAGE_TTL_TICKS)) return o;
+		}
+		return null;
 	}
 
-	/** A clog item in the payload whose announcement has not arrived (yet). */
+	/** A clog item in the payload whose announcement has not arrived (yet); each item needs its own. */
 	private boolean awaitsClogAnnouncement(PendingLoot pending) {
+		Set<ClogObtain> matched = new HashSet<>();
 		for (Map<String, Object> item : pending.items) {
-			if (collectionLogManager.getAllCollectionLogItems().contains((Integer) item.get("id"))
-				&& !announcedFor(pending, String.valueOf(item.get("name")).toLowerCase())) {
-				return true;
-			}
+			if (!collectionLogManager.getAllCollectionLogItems().contains((Integer) item.get("id"))) continue;
+			ClogObtain obtain = announcementFor(pending, String.valueOf(item.get("name")).toLowerCase(), matched);
+			if (obtain == null) return true;
+			matched.add(obtain);
 		}
 		return false;
+	}
+
+	/**
+	 * Mark items explained by a drop or unequip around the loot, once, when the loot buffer ends:
+	 * the worn-container event can land a tick after the loot event, and a payload held longer
+	 * for its clog announcement must not see those observations expire or be overwritten.
+	 */
+	private void checkProvenance(PendingLoot pending) {
+		if (pending.provenanceChecked) return;
+		pending.provenanceChecked = true;
+		try {
+			for (Map<String, Object> item : pending.items) {
+				if (item.get("suspectReason") != null) continue;
+				String reason = suspectReason((Integer) item.get("id"),
+					((Number) item.get("quantity")).intValue(), pending.lootTick);
+				if (reason != null) {
+					item.put("suspectReason", reason);
+					pending.newlySuspect = true;
+				}
+			}
+		} catch (Exception ignored) {
+			// A malformed item must not wedge the queue
+		}
 	}
 
 	/**
@@ -747,8 +778,9 @@ public class LootNotifier extends BaseNotifier {
 			Iterator<PendingLoot> it = pendingLoot.iterator();
 			while (it.hasNext()) {
 				PendingLoot pending = it.next();
-				if (tickCounter >= pending.sendOnTick
-					&& (tickCounter >= pending.lootTick + CLOG_ANNOUNCEMENT_WAIT_TICKS || !awaitsClogAnnouncement(pending))) {
+				if (tickCounter < pending.sendOnTick) continue;
+				checkProvenance(pending);
+				if (tickCounter >= pending.lootTick + CLOG_ANNOUNCEMENT_WAIT_TICKS || !awaitsClogAnnouncement(pending)) {
 					// Remove before sending so a failure can never wedge the
 					// queue into retrying (and re-throwing) every tick
 					it.remove();

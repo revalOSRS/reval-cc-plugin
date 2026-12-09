@@ -126,6 +126,11 @@ public abstract class BaseNotifier implements SessionScoped {
 		sendNotification(getEventType(), data, null);
 	}
 
+	/** Send and hand back the delivery; already complete when the clan check holds the event back. */
+	protected CompletableFuture<JsonObject> sendTrackedNotification(Map<String, Object> data) {
+		return sendNotification(getEventType(), data, null);
+	}
+
 	/**
 	 * Send, optionally handing the parsed JSON response to the consumer.
 	 * Only successful responses reach the consumer; client access must be marshalled to ClientThread.
@@ -135,11 +140,12 @@ public abstract class BaseNotifier implements SessionScoped {
 	}
 
 	/** The one send primitive behind the two overloads above. */
-	private void sendNotification(String eventType, Map<String, Object> data, Consumer<JsonObject> onResponse) {
-		if (!passesClanCheck()) return;
+	private CompletableFuture<JsonObject> sendNotification(String eventType, Map<String, Object> data, Consumer<JsonObject> onResponse) {
+		if (!passesClanCheck()) return CompletableFuture.completedFuture(null);
 		addEventMetadata(eventType, data, true);
 		CompletableFuture<JsonObject> delivery = webhookService.sendDataAsync(data);
 		if (onResponse != null) delivery.thenAccept(onResponse);
+		return delivery;
 	}
 
 	/**
