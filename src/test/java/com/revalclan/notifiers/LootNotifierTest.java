@@ -343,4 +343,41 @@ public class LootNotifierTest {
 		assertTrue(((List<?>) sent.get(0).get("items")).isEmpty());
 		assertEquals(1, ((List<?>) sent.get(0).get("suspectedItems")).size());
 	}
+
+	@Test public void aRepeatedBroadcastLateInThePairStaysTheSameObtain() {
+		asLocalPlayer("Alice");
+		announce();
+		loot("Barrows");
+		ticks(9);
+		broadcast("Alice", 564);
+		ticks(2);
+		broadcast("Alice", 564);
+		loot("Barrows");
+		ticks(2);
+		assertTrue(announced(0));
+		assertFalse("A repeat of the paired broadcast must not mark a repeat drop", announced(1));
+	}
+
+	@Test public void aGearSwapRightAtTheEndOfItsWindowStillMarksHeldLoot() {
+		clawsAreAClogItem();
+		wearing(13652);
+		loot("Barrows");
+		ticks(2);
+		wearing(); // Lands after the tick-2 dispatch, still inside the swap window
+		ticks(3);
+		assertEquals(1, ((List<?>) sent.get(0).get("suspectedItems")).size());
+	}
+
+	@Test public void closingTheClientWaitsForLootAlreadySent() {
+		java.util.concurrent.CompletableFuture<com.google.gson.JsonObject> delivery = new java.util.concurrent.CompletableFuture<>();
+		productionSend = true;
+		when(clanMembership.isMember()).thenReturn(true);
+		asLocalPlayer("Alice");
+		when(webhookService.sendDataAsync(anyMap())).thenReturn(delivery);
+		loot("Barrows");
+		ticks(2);
+		assertEquals(List.of(delivery), notifier.flushPending());
+		delivery.complete(null);
+		assertTrue(notifier.flushPending().isEmpty());
+	}
 }
