@@ -61,7 +61,7 @@ public abstract class BaseNotifier implements SessionScoped {
 	 * personal line above, players cannot switch it off for themselves.
 	 */
 	protected static final Pattern CLAN_COLLECTION_LOG_PATTERN = Pattern.compile(
-		"^(?<user>[\\w -]+?) received a new collection log item: (?<item>.+?)(?: \\((?<count>[\\d,]+/[\\d,]+)\\))?\\.?$",
+		"^(?<user>[\\w -]+?) received a new collection log item: (?<item>.+?)(?: \\([\\d,]+/[\\d,]+\\))?\\.?$",
 		Pattern.CASE_INSENSITIVE
 	);
 
@@ -126,11 +126,6 @@ public abstract class BaseNotifier implements SessionScoped {
 		sendNotification(getEventType(), data, null);
 	}
 
-	/** Send and hand back the delivery; already complete when the clan check holds the event back. */
-	protected CompletableFuture<JsonObject> sendTrackedNotification(Map<String, Object> data) {
-		return sendNotification(getEventType(), data, null);
-	}
-
 	/**
 	 * Send, optionally handing the parsed JSON response to the consumer.
 	 * Only successful responses reach the consumer; client access must be marshalled to ClientThread.
@@ -140,12 +135,11 @@ public abstract class BaseNotifier implements SessionScoped {
 	}
 
 	/** The one send primitive behind the two overloads above. */
-	private CompletableFuture<JsonObject> sendNotification(String eventType, Map<String, Object> data, Consumer<JsonObject> onResponse) {
-		if (!passesClanCheck()) return CompletableFuture.completedFuture(null);
+	private void sendNotification(String eventType, Map<String, Object> data, Consumer<JsonObject> onResponse) {
+		if (!passesClanCheck()) return;
 		addEventMetadata(eventType, data, true);
 		CompletableFuture<JsonObject> delivery = webhookService.sendDataAsync(data);
 		if (onResponse != null) delivery.thenAccept(onResponse);
-		return delivery;
 	}
 
 	/**

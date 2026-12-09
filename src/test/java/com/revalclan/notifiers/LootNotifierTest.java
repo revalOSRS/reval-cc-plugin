@@ -34,10 +34,9 @@ public class LootNotifierTest {
 	/** Off: payloads are recorded before metadata. On: they go through the production send. */
 	private boolean productionSend;
 	@org.mockito.InjectMocks private LootNotifier notifier = new LootNotifier() {
-		@Override protected java.util.concurrent.CompletableFuture<com.google.gson.JsonObject> sendTrackedNotification(Map<String, Object> data) {
-			if (productionSend) return super.sendTrackedNotification(data);
-			sent.add(data);
-			return java.util.concurrent.CompletableFuture.completedFuture(null);
+		@Override protected void sendNotification(Map<String, Object> data) {
+			if (productionSend) super.sendNotification(data);
+			else sent.add(data);
 		}
 	};
 	@Before public void setup() {
@@ -68,11 +67,15 @@ public class LootNotifierTest {
 	}
 
 	private void broadcast(String player) {
-		broadcast(player, 564);
+		notifier.onClanNotification(player + " received a new collection log item: Dragon claws (<int_0=564><int_0>/<int_1=1734><int_1>)");
 	}
 
-	private void broadcast(String player, int have) {
-		notifier.onClanNotification(player + " received a new collection log item: Dragon claws (<int_0=" + have + "><int_0>/<int_1=1734><int_1>)");
+	private void wearing(int... ids) {
+		net.runelite.api.ItemContainer worn = mock(net.runelite.api.ItemContainer.class);
+		net.runelite.api.Item[] items = new net.runelite.api.Item[ids.length];
+		for (int i = 0; i < ids.length; i++) items[i] = new net.runelite.api.Item(ids[i], 1);
+		when(worn.getItems()).thenReturn(items);
+		notifier.onItemContainerChanged(new net.runelite.api.events.ItemContainerChanged(net.runelite.api.gameval.InventoryID.WORN, worn));
 	}
 
 	private void asLocalPlayer(String name) {
@@ -258,18 +261,6 @@ public class LootNotifierTest {
 		assertEquals(Boolean.FALSE, ((Map<?, ?>) items.get(1)).get("isNewCollectionLogItem"));
 	}
 
-	@Test public void twoBroadcastsWithDifferentTotalsAreTwoSlots() {
-		asLocalPlayer("Alice");
-		broadcast("Alice", 564);
-		loot("Barrows");
-		ticks(2);
-		broadcast("Alice", 565);
-		loot("Barrows");
-		ticks(2);
-		assertTrue(announced(0));
-		assertTrue(announced(1));
-	}
-
 	@Test public void thePersonalLineAfterTheBroadcastIsTheSameObtain() {
 		asLocalPlayer("Alice");
 		broadcast("Alice");
@@ -295,39 +286,6 @@ public class LootNotifierTest {
 		assertTrue("A second slot with the same name, well after the first, still counts", announced(1));
 	}
 
-	@Test public void twoSlotsWithOneNameAnnouncedByBothSourcesAreTwoObtains() {
-		asLocalPlayer("Alice");
-		announce();
-		broadcast("Alice", 564);
-		loot("Barrows");
-		ticks(2);
-		announce();
-		broadcast("Alice", 565);
-		loot("Barrows");
-		ticks(2);
-		assertTrue(announced(0));
-		assertTrue(announced(1));
-	}
-
-	@Test public void twoBroadcastsBeforeEitherDropMarkBothDrops() {
-		asLocalPlayer("Alice");
-		broadcast("Alice", 564);
-		broadcast("Alice", 565);
-		loot("Barrows");
-		loot("Barrows");
-		ticks(2);
-		assertTrue(announced(0));
-		assertTrue(announced(1));
-	}
-
-	private void wearing(int... ids) {
-		net.runelite.api.ItemContainer worn = mock(net.runelite.api.ItemContainer.class);
-		net.runelite.api.Item[] items = new net.runelite.api.Item[ids.length];
-		for (int i = 0; i < ids.length; i++) items[i] = new net.runelite.api.Item(ids[i], 1);
-		when(worn.getItems()).thenReturn(items);
-		notifier.onItemContainerChanged(new net.runelite.api.events.ItemContainerChanged(net.runelite.api.gameval.InventoryID.WORN, worn));
-	}
-
 	@Test public void heldLootKeepsAGearSwapSeenRightAfterTheDrop() {
 		clawsAreAClogItem();
 		wearing(13652);
@@ -349,9 +307,9 @@ public class LootNotifierTest {
 		announce();
 		loot("Barrows");
 		ticks(9);
-		broadcast("Alice", 564);
+		broadcast("Alice");
 		ticks(2);
-		broadcast("Alice", 564);
+		broadcast("Alice");
 		loot("Barrows");
 		ticks(2);
 		assertTrue(announced(0));
@@ -366,18 +324,5 @@ public class LootNotifierTest {
 		wearing(); // Lands after the tick-2 dispatch, still inside the swap window
 		ticks(3);
 		assertEquals(1, ((List<?>) sent.get(0).get("suspectedItems")).size());
-	}
-
-	@Test public void closingTheClientWaitsForLootAlreadySent() {
-		java.util.concurrent.CompletableFuture<com.google.gson.JsonObject> delivery = new java.util.concurrent.CompletableFuture<>();
-		productionSend = true;
-		when(clanMembership.isMember()).thenReturn(true);
-		asLocalPlayer("Alice");
-		when(webhookService.sendDataAsync(anyMap())).thenReturn(delivery);
-		loot("Barrows");
-		ticks(2);
-		assertEquals(List.of(delivery), notifier.flushPending());
-		delivery.complete(null);
-		assertTrue(notifier.flushPending().isEmpty());
 	}
 }

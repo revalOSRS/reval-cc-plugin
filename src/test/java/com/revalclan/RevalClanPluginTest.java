@@ -34,7 +34,6 @@ public class RevalClanPluginTest {
 	@Mock private DeathNotifier deathNotifier;
 	@Mock private DetailedKillNotifier detailedKillNotifier;
 	@Mock private ClanMembership clanMembership;
-	@Mock private net.runelite.client.callback.ClientThread clientThread;
 	@InjectMocks private RevalClanPlugin plugin;
 
 	@Test public void gracefulExitRegistersThePersistenceBarrier() {
@@ -43,20 +42,6 @@ public class RevalClanPluginTest {
 		ClientShutdown event = new ClientShutdown();
 		plugin.onClientShutdown(event);
 		assertTrue(event.getTasks().contains(flushed));
-	}
-
-	@Test public void closingTheClientSendsHeldLootAndWaitsForIt() {
-		when(sessions.flush()).thenReturn(CompletableFuture.completedFuture(null));
-		doAnswer(call -> { ((Runnable) call.getArgument(0)).run(); return null; }).when(clientThread).invoke(any(Runnable.class));
-		CompletableFuture<com.google.gson.JsonObject> delivery = new CompletableFuture<>();
-		when(lootNotifier.flushPending()).thenReturn(java.util.List.of(delivery));
-		ClientShutdown event = new ClientShutdown();
-		plugin.onClientShutdown(event);
-		assertEquals(2, event.getTasks().size());
-		CompletableFuture<?> heldLoot = (CompletableFuture<?>) new java.util.ArrayList<>(event.getTasks()).get(1);
-		assertFalse("Waits for the held loot's delivery", heldLoot.isDone());
-		delivery.complete(null);
-		assertTrue(heldLoot.isDone());
 	}
 
 	@Test public void pluginHttpPolicySharesRuneLiteResources() {
