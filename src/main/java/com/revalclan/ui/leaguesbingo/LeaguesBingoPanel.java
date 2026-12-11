@@ -10,10 +10,13 @@ import com.revalclan.api.leaguesbingo.LeaguesBingoResponse.Payload;
 import com.revalclan.api.leaguesbingo.LeaguesBingoResponse.Team;
 import com.revalclan.api.leaguesbingo.LeaguesBingoResponse.Tile;
 import com.revalclan.api.leaguesbingo.LeaguesBingoResponse.UnlockedRegion;
+import com.revalclan.api.tileclaims.TileClaimsResponse;
+import com.revalclan.api.tileclaims.TileClaimsResponse.TileClaims;
 import com.revalclan.ui.components.AccentButton;
 import com.revalclan.ui.components.AccentCard;
 import com.revalclan.ui.components.BackButton;
 import com.revalclan.ui.components.Clickable;
+import com.revalclan.ui.components.DotIcon;
 import com.revalclan.ui.components.Labels;
 import com.revalclan.ui.components.PanelTitle;
 import com.revalclan.ui.components.ProgressBar;
@@ -43,11 +46,16 @@ import java.awt.Dimension;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
- * Leagues Bingo inside the side panel: pick a team, pick one of its region
- * boards, then browse the tiles. Mirrors the homepage showcase, fed by the
- * same public payload, sized for the 225px RuneLite panel.
+ * Bingo boards inside the side panel. Leagues Bingo: pick a team, pick one of
+ * its region boards, then browse the tiles. Regular bingo (adapted into the
+ * same payload shape): pick a team and land straight on its one board.
+ * Mirrors the homepage, fed by the same public payloads, sized for the 225px
+ * RuneLite panel. On the viewer's own team the tiles also show who is
+ * "working on it", with a toggle in the tile card.
  */
 public class LeaguesBingoPanel extends JPanel {
 	private enum View { TEAMS, BOARDS, BOARD }
@@ -74,6 +82,9 @@ public class LeaguesBingoPanel extends JPanel {
 	private long loadedAt;
 	private boolean loading;
 	private boolean picking;
+	/** The viewer's own team's "working on it" claims; null until answered or when not on a team. */
+	private TileClaims claims;
+	private boolean claiming;
 	private RequestScope scope = new RequestScope();
 	private String loadError;
 
@@ -146,6 +157,8 @@ public class LeaguesBingoPanel extends JPanel {
 		event = null;
 		payload = null;
 		me = null;
+		claims = null;
+		claiming = false;
 		loadedAt = 0;
 		loadError = null;
 		teamId = null;
@@ -162,7 +175,7 @@ public class LeaguesBingoPanel extends JPanel {
 		tileId = null;
 		switch (view) {
 			case BOARD:
-				view = View.BOARDS;
+				view = payload != null && payload.isTeamBoards() ? View.TEAMS : View.BOARDS;
 				break;
 			case BOARDS:
 				view = View.TEAMS;
@@ -182,6 +195,16 @@ public class LeaguesBingoPanel extends JPanel {
 		render(true);
 	}
 
+	/** Leagues: the team's region list. Regular bingo: the team's one board. */
+	private void openTeam(Team team) {
+		if (payload.isTeamBoards()) {
+			teamId = team.getId();
+			showBoard(team.getId());
+		} else {
+			showBoards(team);
+		}
+	}
+
 	private void showBoard(String regionId) {
 		region = regionId;
 		tileId = null;
@@ -195,24 +218,55 @@ public class LeaguesBingoPanel extends JPanel {
 		scope.cancel();
 		RequestScope owner = scope = new RequestScope();
 		loading = true;
+		// A claim write still in flight lost its scope; free the button, the reload brings its result.
+		claiming = false;
 		loadError = null;
 		refreshButton.setLoading(true);
-		loadViewer();
-		api.fetchLeaguesBingoEvent(event.getId(),
+		Consumer<Exception> onError = error -> SwingUtilities.invokeLater(() -> {
+			if (!owner.isActive()) return;
+			loading = false;
+			refreshButton.setLoading(false);
+			loadError = error.getMessage();
+			render(false);
+		});
+		loadClaims();
+		if (event.isLeaguesBingo()) {
+			loadViewer();
+			api.fetchLeaguesBingoEvent(event.getId(),
+				response -> onLoaded(owner, response::getData), onError);
+		} else {
+			api.fetchBingoEvent(event.getId(),
+				response -> onLoaded(owner, () -> response.getData() != null ? RegularBingoAdapter.toPayload(response.getData()) : null), onError);
+		}
+	}
+
+	/** The payload is only read once the request is known to still be wanted. */
+	private void onLoaded(RequestScope owner, Supplier<Payload> loaded) {
+		SwingUtilities.invokeLater(() -> {
+			if (!owner.isActive()) return;
+			loading = false;
+			refreshButton.setLoading(false);
+			payload = loaded.get();
+			loadedAt = System.currentTimeMillis();
+			render(false);
+		});
+	}
+
+	/** The own team's claims; a failure (or no team) just hides the claim UI. */
+	private void loadClaims() {
+		RequestScope owner = scope;
+		long accountHash = client != null ? client.getAccountHash() : -1;
+		if (accountHash == -1) return;
+		api.fetchTileClaims(event.getId(), accountHash,
 			response -> SwingUtilities.invokeLater(() -> {
 				if (!owner.isActive()) return;
-				loading = false;
-				refreshButton.setLoading(false);
-				payload = response.getData();
-				loadedAt = System.currentTimeMillis();
-				render(false);
+				claims = response.getData();
+				if (payload != null) render(false);
 			}),
 			error -> SwingUtilities.invokeLater(() -> {
 				if (!owner.isActive()) return;
-				loading = false;
-				refreshButton.setLoading(false);
-				loadError = error.getMessage();
-				render(false);
+				claims = null;
+				if (payload != null) render(false);
 			}));
 	}
 
@@ -249,7 +303,11 @@ public class LeaguesBingoPanel extends JPanel {
 				buildBoardsView(team);
 				break;
 			case BOARD:
-				setHeader("< Boards", LeaguesRegions.byId(region).getDisplayName(), LeaguesRegions.byId(region).getAccent());
+				if (payload.isTeamBoards()) {
+					setHeader("< Teams", team.getName(), teamColor(team));
+				} else {
+					setHeader("< Boards", LeaguesRegions.byId(region).getDisplayName(), LeaguesRegions.byId(region).getAccent());
+				}
 				buildBoardView(team);
 				break;
 			default:
@@ -311,11 +369,12 @@ public class LeaguesBingoPanel extends JPanel {
 		String me = localPlayerName();
 		int rank = 1;
 		for (Team team : teams) {
-			body.add(TeamCards.row(team, rank++, team.hasMember(me), () -> showBoards(team)));
+			boolean mine = team.hasMember(me) || claims != null && claims.isOwnTeam(team.getId());
+			body.add(TeamCards.row(team, rank++, mine, !payload.isTeamBoards(), () -> openTeam(team)));
 			gap(6);
 		}
 		gap(4);
-		body.add(hint("Pick a team to see its boards"));
+		body.add(hint(payload.isTeamBoards() ? "Pick a team to see its board" : "Pick a team to see its boards"));
 	}
 
 	// ---------- Boards ----------
@@ -348,7 +407,7 @@ public class LeaguesBingoPanel extends JPanel {
 
 	/** Summary block shared by the board list and the board header; bottom slot = unlock button or progress bar. */
 	private AccentCard boardSummary(Team team, Board board, Color nameColor, boolean hoverable) {
-		LeaguesRegions.Region meta = LeaguesRegions.byId(board.getRegion());
+		LeaguesRegions.Region meta = boardMeta(team, board);
 		BoardStats stats = BoardStats.of(team, board);
 		JComponent bottom = canUnlock(team, board, stats) ? unlockButton(team, board) : new ProgressBar(stats.percent(), meta.getAccent());
 		return BoardSummaryCard.build(meta, stats, board, spriteManager, nameColor, hoverable, bottom);
@@ -362,7 +421,7 @@ public class LeaguesBingoPanel extends JPanel {
 			body.add(hint("Board not found"));
 			return;
 		}
-		LeaguesRegions.Region meta = LeaguesRegions.byId(region);
+		LeaguesRegions.Region meta = boardMeta(team, board);
 		BoardStats stats = BoardStats.of(team, board);
 
 		body.add(TeamCards.chip(team, payload, false));
@@ -370,7 +429,8 @@ public class LeaguesBingoPanel extends JPanel {
 		body.add(boardSummary(team, board, meta.getAccent(), false));
 		gap(10);
 
-		grid = new BoardGridView(payload, team, board, meta, stats, tileIcons, tileId, tile -> {
+		TileClaims own = ownClaims(team);
+		grid = new BoardGridView(payload, team, board, meta, stats, tileIcons, tileId, own, tile -> {
 			tileId = tile.getBoardTileId().equals(tileId) ? null : tile.getBoardTileId();
 			grid.setSelected(tileId);
 			renderTileDetail(team, board, stats);
@@ -394,10 +454,104 @@ public class LeaguesBingoPanel extends JPanel {
 			String hint = payload.isTilesHidden() ? "Tiles are hidden until the reveal" : "Click a tile to see its task and progress";
 			tileDetailHolder.add(Labels.centered(Labels.wrapped(hint, FontManager.getRunescapeSmallFont(), UIConstants.TEXT_MUTED, TEXT_WIDTH + 10)));
 		} else {
-			tileDetailHolder.add(TileDetailView.build(team, tile, stats.isLocked()));
+			tileDetailHolder.add(TileDetailView.build(team, tile, stats.isLocked(), claimSection(team, tile, stats.isLocked())));
 		}
 		tileDetailHolder.revalidate();
 		tileDetailHolder.repaint();
+	}
+
+	/** A region's banner and accent; a team's own board is named "Board" in the team colour. */
+	private LeaguesRegions.Region boardMeta(Team team, Board board) {
+		return payload.isTeamBoards()
+			? new LeaguesRegions.Region(board.getRegion(), "Board", teamColor(team), -1, -1)
+			: LeaguesRegions.byId(board.getRegion());
+	}
+
+	// ==================== "Working on it" claims ====================
+
+	/** The claims to paint on this team's board: only ever the viewer's own team. */
+	private TileClaims ownClaims(Team team) {
+		return claims != null && claims.isOwnTeam(team.getId()) ? claims : null;
+	}
+
+	/**
+	 * Who is working on the tile, and the toggle for the viewer. Own team
+	 * only; nothing on finished, locked or hidden tiles.
+	 */
+	private JComponent claimSection(Team team, Tile tile, boolean locked) {
+		TileClaims own = ownClaims(team);
+		if (own == null || locked || payload.isTilesHidden() || BoardStats.tilePercent(team, tile) >= 100) return null;
+
+		JPanel section = Labels.column();
+		section.setAlignmentX(Component.LEFT_ALIGNMENT);
+		section.add(Box.createVerticalStrut(10));
+		section.add(divider());
+		section.add(Box.createVerticalStrut(8));
+		List<TileClaimsResponse.Claim> on = own.claimsFor(tile.getBoardTileId());
+		JPanel header = Labels.row();
+		header.add(Labels.small("Working on it", UIConstants.TEXT_SECONDARY), BorderLayout.WEST);
+		if (!on.isEmpty()) header.add(Labels.small(String.valueOf(on.size()), UIConstants.TEXT_MUTED), BorderLayout.EAST);
+		section.add(header);
+		section.add(Box.createVerticalStrut(5));
+		if (on.isEmpty()) {
+			section.add(Labels.small("Nobody yet", UIConstants.TEXT_MUTED));
+		}
+		// The viewer first, in the badge's gold; teammates in its white.
+		for (TileClaimsResponse.Claim c : ClaimNames.ordered(on)) {
+			Color color = c.isMine() ? UIConstants.ACCENT_GOLD : TileCell.CLAIM_TEAMMATE;
+			JLabel name = new JLabel(c.isMine() ? "You" : c.getOsrsNickname(), new DotIcon(true, 7, color, color), JLabel.LEFT);
+			name.setFont(FontManager.getRunescapeSmallFont());
+			name.setForeground(c.isMine() ? UIConstants.ACCENT_GOLD : UIConstants.TEXT_PRIMARY);
+			name.setIconTextGap(6);
+			name.setAlignmentX(Component.LEFT_ALIGNMENT);
+			section.add(name);
+			section.add(Box.createVerticalStrut(2));
+		}
+		section.add(Box.createVerticalStrut(7));
+
+		boolean mine = own.isMine(tile.getBoardTileId());
+		AccentButton button = new AccentButton(mine ? "Stop working on this" : "I'm working on this",
+			mine ? UIConstants.CARD_HOVER : UIConstants.ACCENT_GOLD);
+		if (!mine) button.setForeground(UIConstants.BACKGROUND);
+		button.setPreferredSize(new Dimension(100, 22));
+		button.setMaximumSize(new Dimension(Integer.MAX_VALUE, 22));
+		button.setAlignmentX(Component.LEFT_ALIGNMENT);
+		button.setToolTipText(mine ? "Remove your marker from this tile" : "Let your team see you are going for this tile");
+		button.setEnabled(!claiming);
+		button.addActionListener(e -> toggleClaim(tile, !mine));
+		section.add(button);
+		return section;
+	}
+
+	/** A hairline across the card, between the tile's facts and the team's plans. */
+	private static JComponent divider() {
+		JPanel line = new JPanel();
+		line.setBackground(UIConstants.BORDER_COLOR);
+		line.setAlignmentX(Component.LEFT_ALIGNMENT);
+		line.setPreferredSize(new Dimension(TEXT_WIDTH, 1));
+		line.setMaximumSize(new Dimension(Integer.MAX_VALUE, 1));
+		return line;
+	}
+
+	private void toggleClaim(Tile tile, boolean claim) {
+		long accountHash = client != null ? client.getAccountHash() : -1;
+		if (claiming || accountHash == -1) return;
+		claiming = true;
+		render(false);
+		RequestScope owner = scope;
+		api.setTileClaim(event.getId(), accountHash, tile.getBoardTileId(), claim,
+			response -> SwingUtilities.invokeLater(() -> {
+				if (!owner.isActive()) return;
+				claiming = false;
+				if (response.getData() != null) claims = response.getData();
+				render(false);
+			}),
+			error -> SwingUtilities.invokeLater(() -> {
+				if (!owner.isActive()) return;
+				claiming = false;
+				render(false);
+				JOptionPane.showMessageDialog(this, "Could not update: " + error.getMessage(), "Working on it", JOptionPane.WARNING_MESSAGE);
+			}));
 	}
 
 	// ==================== Region picks ====================
@@ -407,7 +561,7 @@ public class LeaguesBingoPanel extends JPanel {
 	 * now. Board contents and double picks are the backend's rules.
 	 */
 	private boolean canUnlock(Team team, Board board, BoardStats stats) {
-		return me != null && me.canPickFor(team.getId())
+		return !payload.isTeamBoards() && me != null && me.canPickFor(team.getId())
 			&& stats.isLocked()
 			&& !payload.isDefaultRegion(board.getRegion())
 			&& team.availableTokens() > 0;

@@ -50,7 +50,7 @@ final class TeamCards {
 	}
 
 	/** Standings row: rank, name, YOU badge, score, and the tiles / regions / x2 line. */
-	static JComponent row(Team team, int rank, boolean mine, Runnable onOpen) {
+	static JComponent row(Team team, int rank, boolean mine, boolean regions, Runnable onOpen) {
 		Color color = LeaguesBingoPanel.teamColor(team);
 		AccentCard card = new AccentCard(color, true);
 
@@ -64,16 +64,25 @@ final class TeamCards {
 		card.add(top);
 
 		card.add(Box.createVerticalStrut(4));
+		card.add(Labels.small(regions ? regionLine(team) : memberLine(team), UIConstants.TEXT_SECONDARY));
+
+		Clickable.onPress(card, onOpen, card::setHovered);
+		return card;
+	}
+
+	private static String regionLine(Team team) {
 		int regions = team.getUnlockedRegions().size();
 		int doubled = 0;
 		for (UnlockedRegion u : team.getUnlockedRegions()) {
 			if (u.getBoardCompletedAt() != null) doubled++;
 		}
-		card.add(Labels.small(team.getUniqueCompletedTiles() + " tiles  |  " + regions + " region" + (regions != 1 ? "s" : "")
-			+ (doubled > 0 ? "  |  " + doubled + " x2" : ""), UIConstants.TEXT_SECONDARY));
+		return team.getUniqueCompletedTiles() + " tiles  |  " + regions + " region" + (regions != 1 ? "s" : "")
+			+ (doubled > 0 ? "  |  " + doubled + " x2" : "");
+	}
 
-		Clickable.onPress(card, onOpen, card::setHovered);
-		return card;
+	private static String memberLine(Team team) {
+		int members = team.getMembers() != null ? team.getMembers().size() : 0;
+		return team.getUniqueCompletedTiles() + " tiles  |  " + members + " member" + (members != 1 ? "s" : "");
 	}
 
 	/** Colour dot, name and score; with tiles, regions and open picks when detailed. */

@@ -67,7 +67,7 @@ public class EventsPanel extends JPanel {
 		this.client = client;
 	}
 
-	/** The injector-built board browser; shown when a Leagues Bingo card is opened. */
+	/** The injector-built board browser; shown when a bingo (regular or Leagues) card is opened. */
 	public void setLeaguesBingoPanel(LeaguesBingoPanel panel) {
 		leaguesBingoPanel = panel;
 		panel.setOnClose(this::showList);

@@ -4,6 +4,8 @@ import com.revalclan.api.leaguesbingo.LeaguesBingoResponse.Board;
 import com.revalclan.api.leaguesbingo.LeaguesBingoResponse.Payload;
 import com.revalclan.api.leaguesbingo.LeaguesBingoResponse.Team;
 import com.revalclan.api.leaguesbingo.LeaguesBingoResponse.Tile;
+import com.revalclan.api.tileclaims.TileClaimsResponse.Claim;
+import com.revalclan.api.tileclaims.TileClaimsResponse.TileClaims;
 import com.revalclan.ui.components.Clickable;
 import com.revalclan.ui.components.Labels;
 import com.revalclan.ui.constants.UIConstants;
@@ -30,20 +32,23 @@ import java.util.function.Consumer;
 /** The lettered tile grid of one board for one team; a finished board gets an accent frame. */
 final class BoardGridView extends JPanel {
 	private static final int GAP = 4;
+	/** Big boards (7x7 regular bingo) trade gap for tile size in the 225px panel. */
+	private static final int TIGHT_GAP = 2;
 	private static final int GUTTER = 16;
 	private static final int PANEL_WIDTH = 198;
 
 	private final List<TileCell> cells = new ArrayList<>();
 
 	BoardGridView(Payload payload, Team team, Board board, LeaguesRegions.Region meta, BoardStats stats,
-				  TileIcons icons, String selectedTileId, Consumer<Tile> onSelect) {
+				  TileIcons icons, String selectedTileId, TileClaims claims, Consumer<Tile> onSelect) {
 		super(new FlowLayout(FlowLayout.CENTER, 0, 0));
 		setOpaque(false);
 		setAlignmentX(Component.LEFT_ALIGNMENT);
 
 		int cols = Math.max(1, board.getColumns());
 		int rows = Math.max(1, board.getRows());
-		int tileSize = Math.max(14, Math.min(56, (PANEL_WIDTH - GUTTER - (cols - 1) * GAP) / cols));
+		int gap = cols >= 6 ? TIGHT_GAP : GAP;
+		int tileSize = Math.max(14, Math.min(56, (PANEL_WIDTH - GUTTER - (cols - 1) * gap) / cols));
 
 		JPanel grid = new JPanel(new GridBagLayout()) {
 			@Override
@@ -60,19 +65,19 @@ final class BoardGridView extends JPanel {
 		};
 		grid.setOpaque(false);
 		GridBagConstraints c = new GridBagConstraints();
-		c.insets = new Insets(GAP / 2, GAP / 2, GAP / 2, GAP / 2);
+		c.insets = new Insets(gap / 2, gap / 2, gap / 2, gap / 2);
 
 		for (int col = 0; col < cols; col++) {
 			c.gridx = col + 1;
 			c.gridy = 0;
-			grid.add(gutterLabel(String.valueOf((char) ('A' + col)), tileSize, GUTTER - GAP), c);
+			grid.add(gutterLabel(String.valueOf((char) ('A' + col)), tileSize, GUTTER - gap), c);
 		}
 
 		Color accent = LeaguesBingoPanel.teamColor(team);
 		for (int r = 0; r < rows; r++) {
 			c.gridx = 0;
 			c.gridy = r + 1;
-			grid.add(gutterLabel(String.valueOf(r + 1), GUTTER - GAP, tileSize), c);
+			grid.add(gutterLabel(String.valueOf(r + 1), GUTTER - gap, tileSize), c);
 
 			for (int col = 0; col < cols; col++) {
 				c.gridx = col + 1;
@@ -91,6 +96,10 @@ final class BoardGridView extends JPanel {
 					cell = new TileCell(tile, state, percent, accent, tileSize);
 					cell.setDimmed(stats.isLocked());
 					cell.setSelected(tile.getBoardTileId().equals(selectedTileId));
+					if (claims != null && state != TileCell.State.COMPLETED) {
+						List<Claim> on = claims.claimsFor(tile.getBoardTileId());
+						if (!on.isEmpty()) cell.setClaims(on.size(), claims.isMine(tile.getBoardTileId()), ClaimNames.join(on));
+					}
 					cells.add(cell);
 					Clickable.onPress(cell, () -> onSelect.accept(tile), cell::setHovered);
 					icons.load(tile, cell);

@@ -1,7 +1,7 @@
 package com.revalclan.ui.leaguesbingo;
 
 import com.revalclan.api.leaguesbingo.LeaguesBingoResponse.Tile;
-import com.revalclan.ui.components.CheckIcon;
+import com.revalclan.ui.components.Labels;
 import com.revalclan.ui.constants.UIConstants;
 import com.revalclan.util.Colors;
 import net.runelite.client.ui.FontManager;
@@ -12,6 +12,7 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FontMetrics;
+import java.awt.image.BufferedImage;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Image;
@@ -29,6 +30,8 @@ public class TileCell extends JComponent {
 	/** The shared success green (76, 175, 80); not themed. */
 	public static final Color COMPLETED = UIConstants.SUCCESS_COLOR;
 	public static final Color IN_PROGRESS = new Color(245, 158, 11);
+	/** Teammates' "working on it" badge and name dots. */
+	public static final Color CLAIM_TEAMMATE = new Color(226, 226, 220);
 
 	private final Tile tile;
 	private final State state;
@@ -37,9 +40,15 @@ public class TileCell extends JComponent {
 	private final int size;
 
 	private Image icon;
+	/** The icon cropped and scaled for the current tile size and screen scale. */
+	private BufferedImage scaledIcon;
+	private double scaledFor;
 	private boolean hovered;
 	private boolean selected;
 	private boolean dimmed;
+	/** Teammates marked as working on this tile (own team only); 0 = no badge. */
+	private int claimCount;
+	private boolean claimedByMe;
 
 	public TileCell(Tile tile, State state, int percent, Color accent, int size) {
 		this.tile = tile;
@@ -63,6 +72,7 @@ public class TileCell extends JComponent {
 
 	public void setIcon(Image icon) {
 		this.icon = icon;
+		scaledIcon = null;
 		repaint();
 	}
 
@@ -73,6 +83,19 @@ public class TileCell extends JComponent {
 
 	public void setSelected(boolean selected) {
 		this.selected = selected;
+		repaint();
+	}
+
+	/**
+	 * "Working on it" badge: how many teammates claimed this tile, gold when
+	 * one of them is the viewer. Tooltip lists the names.
+	 */
+	public void setClaims(int count, boolean mine, String names) {
+		this.claimCount = count;
+		this.claimedByMe = mine;
+		if (tile != null) {
+			setToolTipText(count > 0 ? "<html>" + Labels.escapeHtml(tile.getTask()) + "<br>Working on it: " + Labels.escapeHtml(names) + "</html>" : tile.getTask());
+		}
 		repaint();
 	}
 
@@ -145,25 +168,31 @@ public class TileCell extends JComponent {
 		g2.setColor(selected ? accent : border);
 		g2.draw(shape);
 
-		if (state == State.COMPLETED) {
-			paintCheckBadge(g2, w);
+		// Completed tiles read through their green fill and border; only open
+		// tiles carry a corner badge, the "working on it" one.
+		if (state != State.COMPLETED && claimCount > 0) {
+			paintClaimBadge(g2);
 		}
 
 		g2.dispose();
 	}
 
 	private void paintIcon(Graphics2D g2, int w, int h) {
-		int box = (int) Math.round(Math.min(w, h) * 0.72);
-		// Item sprites from the game cache are 36x32 pixel art: keep them 1:1
-		// whenever they fit, and only shrink them on tiny boards.
-		int srcW = Math.max(1, icon.getWidth(null));
-		int srcH = Math.max(1, icon.getHeight(null));
-		double scale = Math.min(1d, Math.min((double) box / srcW, (double) box / srcH));
-		int iw = Math.max(1, (int) Math.round(srcW * scale));
-		int ih = Math.max(1, (int) Math.round(srcH * scale));
+		// Item sprites are 36x32 pixel art; a 7x7 board's tiles are smaller
+		// than that. Crop the transparent margin, then shrink in halving steps
+		// to the screen's real pixels: one bilinear pass from 36 to ~18 px
+		// drops whole rows and looks broken.
+		double screenScale = g2.getTransform().getScaleX();
+		if (scaledIcon == null || scaledFor != screenScale) {
+			scaledIcon = IconScaler.fit(icon, (int) Math.round(Math.min(w, h) * 0.8), screenScale);
+			scaledFor = screenScale;
+		}
+		if (scaledIcon == null) return;
+		int iw = (int) Math.round(scaledIcon.getWidth() / screenScale);
+		int ih = (int) Math.round(scaledIcon.getHeight() / screenScale);
 		int x = (w - iw) / 2;
 		int y = (h - ih) / 2 - (state == State.IN_PROGRESS ? 2 : 0);
-		g2.drawImage(icon, x, y, iw, ih, null);
+		g2.drawImage(scaledIcon, x, y, iw, ih, null);
 	}
 
 	private void paintPosition(Graphics2D g2, int w, int h) {
@@ -196,15 +225,88 @@ public class TileCell extends JComponent {
 		g2.drawArc(x + 1, y - r, bw - 2, r * 2, 0, 180);
 	}
 
-	/** Green disc in the top-right corner carrying the shared check mark. */
-	private void paintCheckBadge(Graphics2D g2, int w) {
-		int d = Math.max(10, size / 4);
-		int x = w - d - 2;
+	/**
+	 * Disc in the top-left corner: a person for one claimer, the count for
+	 * more. Gold when the viewer is one of them, near-white otherwise, so it
+	 * reads the same on every team colour. The glyphs are pixel art drawn on
+	 * whole pixels, so they stay sharp at the small sizes the panel allows.
+	 */
+	private void paintClaimBadge(Graphics2D g2) {
+		String[][] glyphs = claimCount == 1
+			? new String[][] { PixelGlyphs.PERSON }
+			: claimCount > 9 ? new String[][] { PixelGlyphs.digit(9), PixelGlyphs.PLUS } : new String[][] { PixelGlyphs.digit(claimCount) };
+		int inkW = -1;
+		int inkH = 0;
+		for (String[] glyph : glyphs) {
+			inkW += glyph[0].length() + 1;
+			inkH = Math.max(inkH, glyph.length);
+		}
+		int bh = 11;
+		int bw = Math.max(bh, inkW + 4);
+		int x = 2;
 		int y = 2;
 		g2.setComposite(AlphaComposite.SrcOver);
-		g2.setColor(COMPLETED);
-		g2.fillOval(x, y, d, d);
-		int inset = Math.max(2, d / 5);
-		new CheckIcon(d - inset * 2, Color.WHITE).paintIcon(this, g2, x + inset, y + inset);
+		g2.setColor(Colors.withAlpha(Color.BLACK, 150));
+		g2.fillRoundRect(x - 1, y - 1, bw + 2, bh + 2, bh + 2, bh + 2);
+		g2.setColor(claimedByMe ? UIConstants.ACCENT_GOLD : CLAIM_TEAMMATE);
+		g2.fillRoundRect(x, y, bw, bh, bh, bh);
+
+		g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+		g2.setColor(UIConstants.BACKGROUND);
+		int gx = x + (bw - inkW) / 2;
+		int gy = y + (bh - inkH) / 2;
+		for (String[] glyph : glyphs) {
+			PixelGlyphs.paint(g2, glyph, gx, gy);
+			gx += glyph[0].length() + 1;
+		}
+	}
+
+	/** Hand-drawn glyphs for the claim badge: rows of '#' (ink) and '.' (clear). */
+	static final class PixelGlyphs {
+		static final String[] PERSON = {
+			"..###..",
+			"..###..",
+			"..###..",
+			".......",
+			".#####.",
+			"#######",
+			"#######",
+		};
+		static final String[] PLUS = {
+			"...",
+			"...",
+			".#.",
+			"###",
+			".#.",
+			"...",
+			"...",
+		};
+		private static final String[][] DIGITS = {
+			{ ".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###." },
+			{ "..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###." },
+			{ ".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####" },
+			{ ".###.", "#...#", "....#", "..##.", "....#", "#...#", ".###." },
+			{ "...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#." },
+			{ "#####", "#....", "####.", "....#", "....#", "#...#", ".###." },
+			{ "..##.", ".#...", "#....", "####.", "#...#", "#...#", ".###." },
+			{ "#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..." },
+			{ ".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###." },
+			{ ".###.", "#...#", "#...#", ".####", "....#", "...#.", ".##.." },
+		};
+
+		private PixelGlyphs() {
+		}
+
+		static String[] digit(int n) {
+			return DIGITS[n];
+		}
+
+		static void paint(Graphics2D g2, String[] glyph, int x, int y) {
+			for (int row = 0; row < glyph.length; row++) {
+				for (int col = 0; col < glyph[row].length(); col++) {
+					if (glyph[row].charAt(col) == '#') g2.fillRect(x + col, y + row, 1, 1);
+				}
+			}
+		}
 	}
 }

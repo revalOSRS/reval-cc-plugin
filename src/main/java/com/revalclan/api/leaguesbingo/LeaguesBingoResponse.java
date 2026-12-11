@@ -28,6 +28,12 @@ public class LeaguesBingoResponse extends PublicApiResponse {
 		private String tilesRevealAt;
 		private List<Board> boards;
 		private List<Team> teams;
+		/**
+		 * Not from the JSON: set when a regular bingo payload was adapted into
+		 * this shape. Then every team has exactly one board of its own, keyed
+		 * by the team id instead of a region.
+		 */
+		private transient boolean teamBoards;
 
 		public List<Board> getBoards() {
 			return boards != null ? boards : Collections.emptyList();
