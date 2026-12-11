@@ -25,6 +25,8 @@ import com.revalclan.api.common.PublicApiResponse;
 import com.revalclan.api.leaguesbingo.LeaguesBingoMeResponse;
 import com.revalclan.api.leaguesbingo.LeaguesBingoPickResponse;
 import com.revalclan.api.leaguesbingo.LeaguesBingoResponse;
+import com.revalclan.api.bingo.BingoResponse;
+import com.revalclan.api.tileclaims.TileClaimsResponse;
 import com.revalclan.util.PluginVersion;
 import com.revalclan.util.RequestScope;
 import javax.inject.Named;
@@ -180,6 +182,27 @@ public class RevalApiService {
         body.put("region", region);
         if (teamId != null) body.put("teamId", teamId);
         post(ApiEndpoints.leaguesBingoPick(eventId), gson.toJson(body), LeaguesBingoPickResponse.class, onSuccess, onError);
+    }
+
+    /** Public regular bingo payload: every team with its own board, tiles and progress. Not cached. */
+    public void fetchBingoEvent(String eventId, Consumer<BingoResponse> onSuccess, Consumer<Exception> onError) {
+        getPublic(ApiEndpoints.bingoEventUrl(eventId), BingoResponse.class, onSuccess, onError);
+    }
+
+    /** "Working on it" tile claims of this account's own team; other teams are never sent. */
+    public void fetchTileClaims(String eventId, long accountHash,
+                                Consumer<TileClaimsResponse> onSuccess, Consumer<Exception> onError) {
+        get(ApiEndpoints.tileClaims(eventId, accountHash), TileClaimsResponse.class, onSuccess, onError);
+    }
+
+    /** Mark (claimed=true) or unmark a tile as being worked on; answers with the team's claims. */
+    public void setTileClaim(String eventId, long accountHash, String boardTileId, boolean claimed,
+                             Consumer<TileClaimsResponse> onSuccess, Consumer<Exception> onError) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("accountHash", String.valueOf(accountHash));
+        body.put("boardTileId", boardTileId);
+        body.put("claimed", claimed);
+        post(ApiEndpoints.tileClaims(eventId), gson.toJson(body), TileClaimsResponse.class, onSuccess, onError);
     }
 
     public void registerForEvent(String eventId, long accountHash,

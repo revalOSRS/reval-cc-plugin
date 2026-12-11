@@ -48,9 +48,13 @@ public class EventsResponse extends ApiResponse {
             return "leagues_bingo".equalsIgnoreCase(eventType);
         }
 
+        public boolean isBingo() {
+            return "bingo".equalsIgnoreCase(eventType);
+        }
+
         /** Boards exist once the event has left the scheduled stage. */
         public boolean hasOpenableBoards() {
-            return isLeaguesBingo() && !isUpcoming();
+            return (isLeaguesBingo() || isBingo()) && !isUpcoming();
         }
         
         public String getFormattedStartDate() {

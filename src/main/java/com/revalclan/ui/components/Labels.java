@@ -1,6 +1,7 @@
 package com.revalclan.ui.components;
 
 import com.revalclan.ui.constants.UIConstants;
+import com.revalclan.util.TextWrap;
 import net.runelite.client.ui.FontManager;
 
 import javax.swing.BoxLayout;
@@ -15,6 +16,7 @@ import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Insets;
+import java.util.List;
 
 /** Small Swing builders shared by the side panel views. */
 public final class Labels {
@@ -43,7 +45,20 @@ public final class Labels {
 
 	/** HTML-wrapped label; the text is escaped. */
 	public static JLabel wrapped(String text, Font font, Color color, int width) {
-		return wrappedHtml(escapeHtml(text), font, color, width);
+		// Break lines with the label's real font: Swing's HTML 'width' does not
+		// measure the RuneScape fonts the way FontMetrics does, so long words
+		// would run past the card edge.
+		List<String> lines = TextWrap.wrap(text, new JLabel().getFontMetrics(font), width);
+		StringBuilder html = new StringBuilder("<html>");
+		for (int i = 0; i < lines.size(); i++) {
+			if (i > 0) html.append("<br>");
+			html.append(escapeHtml(lines.get(i)));
+		}
+		JLabel l = new JLabel(html.append("</html>").toString());
+		l.setFont(font);
+		l.setForeground(color);
+		l.setAlignmentX(Component.LEFT_ALIGNMENT);
+		return l;
 	}
 
 	/** HTML-wrapped label from trusted markup (spans for colour). */

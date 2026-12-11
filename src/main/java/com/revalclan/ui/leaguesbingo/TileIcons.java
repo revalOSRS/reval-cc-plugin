@@ -31,7 +31,8 @@ public class TileIcons {
 		try {
 			AsyncBufferedImage image = itemManager.getImage(itemId);
 			cell.setIcon(image);
-			image.onLoaded(() -> SwingUtilities.invokeLater(cell::repaint));
+			// Re-set once loaded: the cell scales a copy, made from the real pixels.
+			image.onLoaded(() -> SwingUtilities.invokeLater(() -> cell.setIcon(image)));
 		} catch (RuntimeException ignored) {
 			// A bad id must never break the grid.
 		}

@@ -63,6 +63,8 @@ final class BoardSummaryCard {
 	 * asynchronously; the slot is reserved so the row does not jump.
 	 */
 	private static JComponent withBanner(LeaguesRegions.Region meta, BoardStats stats, SpriteManager spriteManager, JComponent content) {
+		// A team's own board (regular bingo) has no region banner at all.
+		if (meta.getBannerSprite() < 0) return content;
 		JPanel wrap = new JPanel(new BorderLayout(10, 0));
 		wrap.setOpaque(false);
 		wrap.setAlignmentX(Component.LEFT_ALIGNMENT);

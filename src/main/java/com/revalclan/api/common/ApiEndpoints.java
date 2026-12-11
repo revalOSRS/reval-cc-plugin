@@ -79,6 +79,22 @@ public final class ApiEndpoints {
         return publicUrl(String.format("/leagues-bingo/events/%s", eventId));
     }
 
+    /**
+     * Full URL of the public regular bingo payload (every team's board, tiles, progress) for an event
+     */
+    public static String bingoEventUrl(String eventId) {
+        return publicUrl(String.format("/bingo/events/%s", eventId));
+    }
+
+    /** The caller's own team's "working on it" tile claims (GET) or a claim toggle (POST). */
+    public static String tileClaims(String eventId) {
+        return String.format("/events/%s/tile-claims", eventId);
+    }
+
+    public static String tileClaims(String eventId, long accountHash) {
+        return tileClaims(eventId) + "?accountHash=" + accountHash;
+    }
+
     public static String leaguesBingoMe(String eventId, long accountHash) {
         return String.format("/events/%s/leagues-bingo/me?accountHash=%s", eventId, accountHash);
     }

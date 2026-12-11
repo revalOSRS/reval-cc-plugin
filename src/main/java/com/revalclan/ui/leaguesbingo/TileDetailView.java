@@ -50,7 +50,8 @@ final class TileDetailView {
 	private TileDetailView() {
 	}
 
-	static JComponent build(Team team, Tile tile, boolean locked) {
+	/** @param footer appended at the bottom of the card (the "working on it" section), or null */
+	static JComponent build(Team team, Tile tile, boolean locked, JComponent footer) {
 		int percent = BoardStats.tilePercent(team, tile);
 		boolean completed = percent >= 100;
 		Color status = locked ? UIConstants.TEXT_MUTED : completed ? TileCell.COMPLETED : percent > 0 ? TileCell.IN_PROGRESS : UIConstants.TEXT_MUTED;
@@ -98,6 +99,9 @@ final class TileDetailView {
 		if (tile.getDescription() != null && !tile.getDescription().trim().isEmpty()) {
 			card.add(Box.createVerticalStrut(8));
 			card.add(Labels.wrapped(tile.getDescription(), FontManager.getRunescapeSmallFont(), UIConstants.TEXT_MUTED, TEXT_WIDTH));
+		}
+		if (footer != null) {
+			card.add(footer);
 		}
 		return card;
 	}
