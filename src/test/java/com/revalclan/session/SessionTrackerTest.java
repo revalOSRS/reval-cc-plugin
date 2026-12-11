@@ -16,6 +16,8 @@ import net.runelite.api.GameState;
 import net.runelite.api.Player;
 import net.runelite.api.Skill;
 import net.runelite.api.WorldType;
+import net.runelite.api.gameval.VarPlayerID;
+import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.callback.ClientThread;
 import org.junit.Before;
 import org.junit.Test;
@@ -154,6 +156,51 @@ public class SessionTrackerTest {
 		tracker.onGameTick();
 
 		assertEquals(1_000_000, startXp(tracker.finalizeSession()));
+	}
+
+	@Test public void aCounterThatArrivesLateDoesNotCountItsLifetimeAsSessionGain() {
+		stats(1_000_000);
+		tracker.startSession();
+		when(client.getVarpValue(VarPlayerID.TRACKING_MONSTERS_KILLED)).thenReturn(5_000);
+		tracker.onGameTick(); // logs chopped still 0
+		when(client.getVarpValue(VarPlayerID.TRACKING_LOGS_CHOPPED)).thenReturn(48_000);
+		when(client.getVarbitValue(VarbitID.TRACKING_HIGHEST_HIT)).thenReturn(87);
+		tracker.onGameTick();
+
+		java.util.Map<String, Object> summary = tracker.finalizeSession();
+		assertEquals(48_000, counter(summary, "countersStart", "logsChopped"));
+		assertEquals(48_000, counter(summary, "countersEnd", "logsChopped"));
+		assertEquals(87, counter(summary, "countersEnd", "highestHit"));
+	}
+
+	@Test public void aCounterFirstMovedAfterSettlingCountsAsSessionGain() {
+		stats(1_000_000);
+		tracker.startSession();
+		when(client.getVarpValue(VarPlayerID.TRACKING_MONSTERS_KILLED)).thenReturn(5_000);
+		for (int tick = 0; tick < 10; tick++) tracker.onGameTick();
+		when(client.getVarpValue(VarPlayerID.TRACKING_PLAYERS_KILLED)).thenReturn(1);
+		tracker.onGameTick();
+
+		java.util.Map<String, Object> summary = tracker.finalizeSession();
+		assertEquals(0, counter(summary, "countersStart", "playersKilled"));
+		assertEquals(1, counter(summary, "countersEnd", "playersKilled"));
+	}
+
+	@Test public void killsStopAddingNewNamesAtTheCap() {
+		stats(1_000_000);
+		tracker.startSession();
+		for (int i = 0; i < 600; i++) tracker.addKill("Npc " + i);
+		tracker.addKill("Npc 0");
+
+		java.util.Map<String, Object> summary = tracker.finalizeSession();
+		java.util.Map<?, ?> kills = (java.util.Map<?, ?>) summary.get("kills");
+		assertEquals(500, kills.size());
+		assertEquals(2, kills.get("Npc 0"));
+	}
+
+	@SuppressWarnings("unchecked")
+	private static int counter(java.util.Map<String, Object> summary, String side, String key) {
+		return ((java.util.Map<String, Integer>) summary.get(side)).get(key);
 	}
 
 	private void stats(int attackXp) {

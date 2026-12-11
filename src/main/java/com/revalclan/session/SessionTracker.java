@@ -15,6 +15,7 @@ import net.runelite.api.GameState;
 import net.runelite.api.Skill;
 import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.gameval.VarPlayerID;
+import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.callback.ClientThread;
 
 import javax.inject.Inject;
@@ -59,8 +60,16 @@ public class SessionTracker {
 	private static final int HEARTBEAT_INTERVAL_TICKS = 1000;
 	/** Malfunction guard (deaths) */
 	private static final int MAX_LIST_ENTRIES = 1000;
+	/** Malfunction guard (distinct NPC names in the kills map) */
+	private static final int MAX_KILL_NAMES = 500;
+	/** Ticks after the first counter read in which a counter still at 0 may fill in its start */
+	private static final int COUNTER_SETTLE_TICKS = 5;
 
-	/** Character Summary tab counters (Jagex varps) → summary key */
+	/**
+	 * Jagex's lifetime account counters (varps) → summary key. Most are running
+	 * totals (end − start = this session); highestValueItemWorn is a lifetime
+	 * record, read as a value rather than a difference.
+	 */
 	private static final Map<String, Integer> COUNTER_VARPS = new LinkedHashMap<>();
 	static {
 		COUNTER_VARPS.put("monstersKilled", VarPlayerID.TRACKING_MONSTERS_KILLED);
@@ -69,6 +78,22 @@ public class SessionTracker {
 		COUNTER_VARPS.put("cluesCompleted", VarPlayerID.TRACKING_CLUES_COMPLETED);
 		COUNTER_VARPS.put("coinsGained", VarPlayerID.TRACKING_COINS_GAINED);
 		COUNTER_VARPS.put("coinsLost", VarPlayerID.TRACKING_COINS_LOST);
+		COUNTER_VARPS.put("logsChopped", VarPlayerID.TRACKING_LOGS_CHOPPED);
+		COUNTER_VARPS.put("oreMined", VarPlayerID.TRACKING_ORE_MINED);
+		COUNTER_VARPS.put("fishCaught", VarPlayerID.TRACKING_FISH_CAUGHT);
+		COUNTER_VARPS.put("foodEaten", VarPlayerID.TRACKING_FOOD_EATEN);
+		COUNTER_VARPS.put("potionsSipped", VarPlayerID.TRACKING_POTIONS_SIPPED);
+		COUNTER_VARPS.put("damageDealt", VarPlayerID.TRACKING_DAMAGE_DEALT_TO_NPCS);
+		COUNTER_VARPS.put("damageTaken", VarPlayerID.TRACKING_DAMAGE_TAKEN_FROM_NPCS);
+		COUNTER_VARPS.put("specialAttacks", VarPlayerID.TRACKING_SPECIAL_ATTACKS_USED);
+		COUNTER_VARPS.put("playersKilled", VarPlayerID.TRACKING_PLAYERS_KILLED);
+		COUNTER_VARPS.put("highestValueItemWorn", VarPlayerID.TRACKING_HIGHEST_VALUE_ITEM_WORN);
+	}
+
+	/** Same, for the counters Jagex keeps in varbits (lifetime records) */
+	private static final Map<String, Integer> COUNTER_VARBITS = new LinkedHashMap<>();
+	static {
+		COUNTER_VARBITS.put("highestHit", VarbitID.TRACKING_HIGHEST_HIT);
 	}
 
 	private final Client client;
@@ -112,6 +137,7 @@ public class SessionTracker {
 	private int playtimeMinutes = 0;
 	private Map<String, Integer> countersStart;
 	private Map<String, Integer> countersEnd;
+	private int counterSettleTicks = 0;
 	/** World flags of the segment a hop just cut */
 	private List<String> hopFromFlags;
 	/**
@@ -241,6 +267,7 @@ public class SessionTracker {
 
 	public void addKill(String npcName) {
 		if (!active || npcName == null || npcName.isEmpty()) return;
+		if (!kills.containsKey(npcName) && kills.size() >= MAX_KILL_NAMES) return;
 		kills.merge(npcName, 1, Integer::sum);
 		dirty = true;
 	}
@@ -375,6 +402,7 @@ public class SessionTracker {
 		playtimeMinutes = 0;
 		countersStart = null;
 		countersEnd = null;
+		counterSettleTicks = 0;
 		startProvisional = false;
 		statsChanged = false;
 		dirty = false;
@@ -420,6 +448,9 @@ public class SessionTracker {
 	 * The summary-tab varps arrive as a burst of zeros followed by the real
 	 * values in the same tick after login/hop, so an all-zero read is ignored:
 	 * the first non-zero read fixes the start, every later one moves the end.
+	 * A counter still at 0 in that first read may only be late, so for a few
+	 * ticks its start is filled from the first non-zero value — otherwise its
+	 * whole lifetime total would look like this session's gain.
 	 */
 	private void readCounters() {
 		Map<String, Integer> current = new LinkedHashMap<>();
@@ -429,10 +460,25 @@ public class SessionTracker {
 			if (v != 0) anyNonZero = true;
 			current.put(e.getKey(), v);
 		}
+		for (Map.Entry<String, Integer> e : COUNTER_VARBITS.entrySet()) {
+			int v = client.getVarbitValue(e.getValue());
+			if (v != 0) anyNonZero = true;
+			current.put(e.getKey(), v);
+		}
 		if (!anyNonZero) return;
 		if (countersStart == null) {
-			countersStart = current;
+			countersStart = new LinkedHashMap<>(current);
+			counterSettleTicks = COUNTER_SETTLE_TICKS;
 			dirty = true;
+		} else if (counterSettleTicks > 0) {
+			counterSettleTicks--;
+			for (Map.Entry<String, Integer> e : current.entrySet()) {
+				Integer start = countersStart.get(e.getKey());
+				if ((start == null || start == 0) && e.getValue() != 0) {
+					countersStart.put(e.getKey(), e.getValue());
+					dirty = true;
+				}
+			}
 		}
 		if (!current.equals(countersEnd)) {
 			countersEnd = current;
