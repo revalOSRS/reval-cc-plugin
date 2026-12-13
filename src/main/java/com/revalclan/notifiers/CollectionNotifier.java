@@ -13,6 +13,7 @@ import com.revalclan.collectionlog.GreenlogCounterSnapshot;
 import net.runelite.api.gameval.VarPlayerID;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 
@@ -60,10 +61,10 @@ public class CollectionNotifier extends BaseNotifier {
 	}
 
 	private void announce(String item) {
-		String itemName = item.trim();
+		String itemName = item.trim().replaceAll("\\s+", " ");
 		int tick = client.getTickCount();
 		lastSent.values().removeIf(sentTick -> tick - sentTick > SAME_OBTAIN_TICKS);
-		if (lastSent.putIfAbsent(itemName.toLowerCase(), tick) != null) return;
+		if (lastSent.putIfAbsent(itemName.toLowerCase(Locale.ROOT), tick) != null) return;
 		handleCollectionItem(itemName);
 	}
 

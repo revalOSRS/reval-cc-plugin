@@ -72,8 +72,8 @@ public class CollectionNotifierTest {
 
 	@Test public void bothLinesForOneObtainSendOnce() {
 		collection.onChatMessage(PERSONAL);
-		tick += 2;
-		collection.onClanNotification(broadcast("L e i l", "Heart of Ithell"));
+		tick += 10;
+		collection.onClanNotification(broadcast("L e i l", "heart of ithell"));
 
 		assertEquals(1, sent.size());
 	}
