@@ -186,6 +186,21 @@ public class SessionTrackerTest {
 		assertEquals(1, counter(summary, "countersEnd", "playersKilled"));
 	}
 
+	@Test public void aHeartbeatRightAfterAHopCarriesNoUnsettledCounterStart() {
+		when(membership.isMember()).thenReturn(true);
+		stats(1_000_000);
+		tracker.startSession();
+		for (int tick = 0; tick < 999; tick++) tracker.onGameTick();
+		tracker.cutForHop();
+		tracker.startSession();
+		when(client.getVarpValue(VarPlayerID.TRACKING_MONSTERS_KILLED)).thenReturn(5_000);
+		tracker.onGameTick(); // heartbeat due on this tick; logs chopped still 0
+
+		verify(webhooks).sendDataAsync(argThat(payload ->
+			"SESSION_HEARTBEAT".equals(payload.get("eventType"))
+				&& !((java.util.Map<?, ?>) payload.get("sessionSummary")).containsKey("countersStart")));
+	}
+
 	@Test public void killsStopAddingNewNamesAtTheCap() {
 		stats(1_000_000);
 		tracker.startSession();

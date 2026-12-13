@@ -534,8 +534,11 @@ public class SessionTracker {
 		summary.put("deaths", new ArrayList<>(deaths));
 		if (worldFlags != null) summary.put("worldFlags", worldFlags);
 		if (playtimeMinutes > 0) summary.put("playtimeMinutes", playtimeMinutes);
-		if (countersStart != null) summary.put("countersStart", countersStart);
-		if (countersEnd != null) summary.put("countersEnd", countersEnd);
+		// The server keeps the first start it sees: a heartbeat never sends one that may still fill in
+		if (countersStart != null && (endReason != null || counterSettleTicks == 0)) {
+			summary.put("countersStart", new LinkedHashMap<>(countersStart));
+			if (countersEnd != null) summary.put("countersEnd", new LinkedHashMap<>(countersEnd));
+		}
 		return summary;
 	}
 
