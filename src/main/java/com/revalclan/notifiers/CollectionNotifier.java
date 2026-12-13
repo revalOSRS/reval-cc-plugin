@@ -30,14 +30,41 @@ public class CollectionNotifier extends BaseNotifier {
 		return "COLLECTION";
 	}
 
+	/** A second line for the same item this close behind is the same obtain. */
+	private static final int SAME_OBTAIN_TICKS = 10;
+
+	/** Item name → tick it was last sent. Both lines fire for one obtain when both are on. */
+	private final Map<String, Integer> lastSent = new HashMap<>();
+
+	@Override
+	public void reset() {
+		lastSent.clear();
+	}
+
 	public void onChatMessage(String message) {
 		if (!isEnabled()) return;
 
 		Matcher matcher = COLLECTION_LOG_PATTERN.matcher(message);
-		if (matcher.find()) {
-			String itemName = matcher.group("item");
-			handleCollectionItem(itemName);
-		}
+		if (matcher.find()) announce(matcher.group("item"));
+	}
+
+	/**
+	 * Clan broadcasts (raw, template tags intact). The clan line still reaches players
+	 * who switched the personal line off.
+	 */
+	public void onClanNotification(String raw) {
+		if (!isEnabled()) return;
+
+		Matcher matcher = CLAN_COLLECTION_LOG_PATTERN.matcher(expandBroadcast(raw));
+		if (matcher.matches() && isLocalPlayer(matcher.group("user"))) announce(matcher.group("item"));
+	}
+
+	private void announce(String item) {
+		String itemName = item.trim();
+		int tick = client.getTickCount();
+		lastSent.values().removeIf(sentTick -> tick - sentTick > SAME_OBTAIN_TICKS);
+		if (lastSent.putIfAbsent(itemName.toLowerCase(), tick) != null) return;
+		handleCollectionItem(itemName);
 	}
 
 	private void handleCollectionItem(String itemName) {
