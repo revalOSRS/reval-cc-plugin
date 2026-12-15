@@ -368,6 +368,12 @@ public class SignUpSection extends JPanel {
 		return box;
 	}
 
+	/** The picked flag's meaning under the chips; blank (keeping its height) when none is picked. */
+	private void showMeaning(JLabel meaning) {
+		meaning.setText(draftFlag == null ? " " : draftFlag.meaning);
+		if (draftFlag != null) meaning.setForeground(draftFlag.color);
+	}
+
 	private void openEditForm() {
 		draftFlag = Flag.of(event.getMyFlag());
 		draftNote = event.getMyNote() == null ? "" : event.getMyNote();
@@ -400,16 +406,14 @@ public class SignUpSection extends JPanel {
 			Clickable.onPress(chip, () -> {
 				draftFlag = draftFlag == f ? null : f;   // click again to clear
 				for (FlagChip c : chipViews) c.setSelected(c.flag == draftFlag);
-				meaning.setText(draftFlag == null ? "No flag set" : draftFlag.meaning);
-				meaning.setForeground(draftFlag == null ? UIConstants.TEXT_MUTED : draftFlag.color);
+				showMeaning(meaning);
 			});
 			chip.setSelected(f == draftFlag);
 			chips.add(chip);
 		}
 		add(chips);
 		add(gap(5));
-		meaning.setText(draftFlag == null ? "No flag set" : draftFlag.meaning);
-		meaning.setForeground(draftFlag == null ? UIConstants.TEXT_MUTED : draftFlag.color);
+		showMeaning(meaning);
 		add(meaning);
 		add(gap(6));
 
