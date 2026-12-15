@@ -2,6 +2,9 @@ package com.revalclan.ui;
 
 import com.revalclan.api.RevalApiService;
 import com.revalclan.api.events.EventsResponse;
+import com.revalclan.api.events.MySignUpsResponse;
+import com.revalclan.ui.components.BuyInNotice;
+import com.revalclan.ui.components.SignUpSection;
 import com.revalclan.ui.components.EventCard;
 import com.revalclan.ui.components.Labels;
 import com.revalclan.ui.components.LoginPrompt;
@@ -10,6 +13,7 @@ import com.revalclan.ui.components.RefreshButton;
 import com.revalclan.ui.components.ScrollWrap;
 import com.revalclan.ui.constants.UIConstants;
 import com.revalclan.ui.leaguesbingo.LeaguesBingoPanel;
+import com.revalclan.util.ClanRankIconResolver;
 import net.runelite.api.Client;
 import net.runelite.client.ui.FontManager;
 
@@ -20,6 +24,7 @@ import java.awt.geom.RoundRectangle2D;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 public class EventsPanel extends JPanel {
@@ -27,6 +32,7 @@ public class EventsPanel extends JPanel {
 	private Client client;
 
 	private final CardLayout cardLayout;
+	private final JPanel noticeLayer;
 	private final JPanel cardContainer;
 	private JPanel contentPanel;
 	private JPanel eventsListPanel;
@@ -59,12 +65,36 @@ public class EventsPanel extends JPanel {
 		cardContainer = new JPanel(cardLayout);
 		cardContainer.setBackground(UIConstants.BACKGROUND);
 		cardContainer.add(scrollPane, "LIST");
-		add(cardContainer, BorderLayout.CENTER);
+
+		// The buy-in notice floats over the list inside the panel; no window, no focus grab
+		noticeLayer = new JPanel(new GridBagLayout()) {
+			@Override
+			protected void paintComponent(Graphics g) {
+				g.setColor(new Color(0, 0, 0, 150));
+				g.fillRect(0, 0, getWidth(), getHeight());
+			}
+		};
+		noticeLayer.setOpaque(false);
+		noticeLayer.setVisible(false);
+		noticeLayer.addMouseListener(new java.awt.event.MouseAdapter() {}); // swallow clicks meant for the list
+		JPanel layers = new JPanel() {
+			@Override
+			public boolean isOptimizedDrawingEnabled() {
+				return false; // children overlap
+			}
+		};
+		layers.setLayout(new OverlayLayout(layers));
+		layers.add(noticeLayer);
+		layers.add(cardContainer);
+		add(layers, BorderLayout.CENTER);
 	}
 
-	public void init(RevalApiService apiService, Client client) {
+	private ClanRankIconResolver rankIcons;
+
+	public void init(RevalApiService apiService, Client client, ClanRankIconResolver rankIcons) {
 		this.apiService = apiService;
 		this.client = client;
+		this.rankIcons = rankIcons;
 	}
 
 	/** The injector-built board browser; shown when a bingo (regular or Leagues) card is opened. */
@@ -101,6 +131,7 @@ public class EventsPanel extends JPanel {
 
 	public void onLoggedOut() {
 		memberSession = false;
+		noticeLayer.setVisible(false);
 		loadGeneration++;
 		allEvents = new ArrayList<>();
 		if (leaguesBingoPanel != null) leaguesBingoPanel.reset();
@@ -221,7 +252,35 @@ public class EventsPanel extends JPanel {
 		}
 		showLoading();
 		final int generation = ++loadGeneration;
-		apiService.fetchEvents(response -> onEventsLoaded(response, generation), error -> onError(error, generation));
+		apiService.fetchEvents(response -> apiService.fetchMySignUps(currentAccountHash,
+				mine -> onEventsLoaded(withMySignUps(response, mine), generation),
+				ignored -> onEventsLoaded(response, generation)),
+			error -> onError(error, generation));
+	}
+
+	/** Copies the account's own flag + note and requirement checks onto the matching events. */
+	private static EventsResponse withMySignUps(EventsResponse response, MySignUpsResponse mine) {
+		if (response == null || response.getData() == null || response.getData().getEvents() == null
+			|| mine == null || mine.getData() == null) return response;
+		for (EventsResponse.EventSummary event : response.getData().getEvents()) {
+			if (mine.getData().getSignUps() != null) {
+				for (MySignUpsResponse.SignUp signUp : mine.getData().getSignUps()) {
+					if (!event.getId().equals(signUp.getEventId())) continue;
+					event.setMyFlag(signUp.getFlag());
+					event.setMyNote(signUp.getNote());
+				}
+			}
+			List<EventsResponse.Requirement> requirements = event.getRequirements();
+			if (mine.getData().getRequirementChecks() == null || requirements == null) continue;
+			for (MySignUpsResponse.RequirementChecks found : mine.getData().getRequirementChecks()) {
+				if (!event.getId().equals(found.getEventId()) || found.getChecks() == null) continue;
+				for (int i = 0; i < requirements.size() && i < found.getChecks().size(); i++) {
+					requirements.get(i).setHave(found.getChecks().get(i).getHave());
+					requirements.get(i).setMet(found.getChecks().get(i).isMet());
+				}
+			}
+		}
+		return response;
 	}
 
 	private void onEventsLoaded(EventsResponse response, int generation) {
@@ -272,7 +331,7 @@ public class EventsPanel extends JPanel {
 		} else {
 			for (EventsResponse.EventSummary event : filtered) {
 				Runnable onOpen = event.hasOpenableBoards() ? () -> openLeaguesBingo(event) : null;
-				EventCard card = new EventCard(event, event.isCurrentlyActive(), currentPlayerName, this::handleRegistration, onOpen);
+				EventCard card = new EventCard(event, event.isCurrentlyActive(), currentPlayerName, signUpActions, onOpen);
 				card.setAlignmentX(Component.LEFT_ALIGNMENT);
 				card.setMaximumSize(new Dimension(Integer.MAX_VALUE, card.getPreferredSize().height));
 				eventsListPanel.add(card);
@@ -290,34 +349,60 @@ public class EventsPanel extends JPanel {
 		return Comparator.comparing(EventsResponse.EventSummary::getEndDate);
 	}
 
-	private void handleRegistration(String eventId, boolean isRegister) {
-		if (apiService == null || currentAccountHash == -1) {
-			JOptionPane.showMessageDialog(this, "Please log in to register", "Not Logged In", JOptionPane.WARNING_MESSAGE);
-			return;
+	/** Sign-up calls from the cards; a success reloads the list so every card shows the new state. */
+	private final SignUpSection.Actions signUpActions = new SignUpSection.Actions() {
+		@Override
+		public void register(EventsResponse.EventSummary event, String flag, String note, Consumer<String> done) {
+			if (!canAct(done)) return;
+			apiService.registerForEvent(event.getId(), currentAccountHash, flag, note, response -> {
+				done.accept(null);
+				SwingUtilities.invokeLater(() -> {
+					Long buyIn = event.getBuyInGp();
+					if (buyIn != null && buyIn > 0) showBuyIn(event);
+					refresh();
+				});
+			}, error -> done.accept(error.getMessage()));
 		}
 
-		String action = isRegister ? "register for" : "withdraw from";
-		int confirm = JOptionPane.showConfirmDialog(this, "Do you want to " + action + " this event?",
-			"Confirm", JOptionPane.YES_NO_OPTION);
-
-		if (confirm != JOptionPane.YES_OPTION) return;
-
-		if (isRegister) {
-			apiService.registerForEvent(eventId, currentAccountHash,
-				response -> showMessage(response.getMessage(), "Registration"),
-				error -> showMessage("Failed: " + error.getMessage(), "Error"));
-		} else {
-			apiService.cancelEventRegistration(eventId, currentAccountHash,
-				response -> showMessage(response.getMessage(), "Withdrawal"),
-				error -> showMessage("Failed: " + error.getMessage(), "Error"));
+		@Override
+		public void saveFlag(EventsResponse.EventSummary event, String flag, String note, Consumer<String> done) {
+			if (!canAct(done)) return;
+			apiService.setRegistrationFlag(event.getId(), currentAccountHash, flag, note,
+				response -> { done.accept(null); SwingUtilities.invokeLater(EventsPanel.this::refresh); },
+				error -> done.accept(error.getMessage()));
 		}
-	}
 
-	private void showMessage(String message, String title) {
-		SwingUtilities.invokeLater(() -> {
-			JOptionPane.showMessageDialog(this, message, title, JOptionPane.INFORMATION_MESSAGE);
-			refresh();
-		});
+		@Override
+		public void withdraw(EventsResponse.EventSummary event, Consumer<String> done) {
+			if (!canAct(done)) return;
+			apiService.cancelEventRegistration(event.getId(), currentAccountHash,
+				response -> { done.accept(null); SwingUtilities.invokeLater(EventsPanel.this::refresh); },
+				error -> done.accept(error.getMessage()));
+		}
+
+		@Override
+		public void showBuyIn(EventsResponse.EventSummary event) {
+			EventsPanel.this.showBuyIn(event);
+		}
+
+		private boolean canAct(Consumer<String> done) {
+			if (apiService != null && currentAccountHash != -1) return true;
+			done.accept("Log in to sign up");
+			return false;
+		}
+	};
+
+	/** EDT only. */
+	private void showBuyIn(EventsResponse.EventSummary event) {
+		noticeLayer.removeAll();
+		BuyInNotice notice = new BuyInNotice(event.getName(), event.getBuyInGp(),
+			(rank, label) -> { if (rankIcons != null) rankIcons.apply(rank, label, 13); },
+			() -> { noticeLayer.setVisible(false); noticeLayer.removeAll(); });
+		notice.setPreferredSize(new Dimension(205, notice.getPreferredSize().height));
+		noticeLayer.add(notice);
+		noticeLayer.setVisible(true);
+		noticeLayer.revalidate();
+		noticeLayer.repaint();
 	}
 
 	private void showLoading() {

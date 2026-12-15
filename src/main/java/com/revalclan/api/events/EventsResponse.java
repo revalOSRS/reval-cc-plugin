@@ -35,12 +35,29 @@ public class EventsResponse extends ApiResponse {
         private String startDate;  // ISO 8601
         private String endDate;    // ISO 8601
         private List<EventRegistration> registrations;
+        /** Admin-set buy-in in GP; null or 0 when the event is free. */
+        private Long buyInGp;
+        /** This account's own draft flag + note, from the per-account sign-up lookup (not the public list). */
+        private transient String myFlag;
+        private transient String myNote;
+
+        /** Admin-set sign-up requirements; have/met are filled per account from GET /events/me. */
+        private List<Requirement> requirements;
 
         public boolean isCurrentlyActive() {
-            return "active".equals(status) || "planning".equals(status);
+            return "active".equals(status);
         }
 
+        /** Scheduled (sign-ups open) and planning (sign-ups closed, draft running) both list as upcoming. */
         public boolean isUpcoming() {
+            return "scheduled".equals(status) || isPlanning();
+        }
+
+        public boolean isPlanning() {
+            return "planning".equals(status);
+        }
+
+        public boolean isSignUpOpen() {
             return "scheduled".equals(status);
         }
 
@@ -54,7 +71,7 @@ public class EventsResponse extends ApiResponse {
 
         /** Boards exist once the event has left the scheduled stage. */
         public boolean hasOpenableBoards() {
-            return (isLeaguesBingo() || isBingo()) && !isUpcoming();
+            return (isLeaguesBingo() || isBingo()) && !"scheduled".equals(status);
         }
         
         public String getFormattedStartDate() {
@@ -149,5 +166,15 @@ public class EventsResponse extends ApiResponse {
             return isPending() || isRegistered() || isScheduled();
         }
     }
-}
 
+    /** One sign-up requirement, e.g. "Slayer 85" or "Vorkath 50 KC". */
+    @Getter
+    @Setter
+    public static class Requirement {
+        private String label;
+        /** The player's own value ("87", "12", "Done"); null when unknown. */
+        private transient String have;
+        /** Null when the backend could not check it for this account. */
+        private transient Boolean met;
+    }
+}
