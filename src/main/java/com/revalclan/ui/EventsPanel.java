@@ -3,7 +3,7 @@ package com.revalclan.ui;
 import com.revalclan.api.RevalApiService;
 import com.revalclan.api.events.EventsResponse;
 import com.revalclan.api.events.MySignUpsResponse;
-import com.revalclan.ui.components.BuyInNotice;
+import com.revalclan.ui.components.SignUpNotice;
 import com.revalclan.ui.components.SignUpSection;
 import com.revalclan.ui.components.EventCard;
 import com.revalclan.ui.components.Labels;
@@ -258,14 +258,16 @@ public class EventsPanel extends JPanel {
 			error -> onError(error, generation));
 	}
 
-	/** Copies the account's own flag + note and requirement checks onto the matching events. */
+	/** Copies the account's own sign-up (status, flag, note) and requirement checks onto the events. */
 	private static EventsResponse withMySignUps(EventsResponse response, MySignUpsResponse mine) {
 		if (response == null || response.getData() == null || response.getData().getEvents() == null
 			|| mine == null || mine.getData() == null) return response;
 		for (EventsResponse.EventSummary event : response.getData().getEvents()) {
+			event.setMineLoaded(true);
 			if (mine.getData().getSignUps() != null) {
 				for (MySignUpsResponse.SignUp signUp : mine.getData().getSignUps()) {
 					if (!event.getId().equals(signUp.getEventId())) continue;
+					event.setMyStatus(signUp.getStatus());
 					event.setMyFlag(signUp.getFlag());
 					event.setMyNote(signUp.getNote());
 				}
@@ -354,11 +356,14 @@ public class EventsPanel extends JPanel {
 		@Override
 		public void register(EventsResponse.EventSummary event, String flag, String note, Consumer<String> done) {
 			if (!canAct(done)) return;
-			apiService.registerForEvent(event.getId(), currentAccountHash, flag, note, response -> {
+			long account = currentAccountHash;
+			apiService.registerForEvent(event.getId(), account, flag, note, response -> {
 				done.accept(null);
 				SwingUtilities.invokeLater(() -> {
+					if (!sameSession(account)) return;
+					String message = response.getData() == null ? null : response.getData().getRegistrationMessage();
 					Long buyIn = event.getBuyInGp();
-					if (buyIn != null && buyIn > 0) showBuyIn(event);
+					if ((buyIn != null && buyIn > 0) || message != null) showNotice(event, message);
 					refresh();
 				});
 			}, error -> done.accept(error.getMessage()));
@@ -367,22 +372,24 @@ public class EventsPanel extends JPanel {
 		@Override
 		public void saveFlag(EventsResponse.EventSummary event, String flag, String note, Consumer<String> done) {
 			if (!canAct(done)) return;
-			apiService.setRegistrationFlag(event.getId(), currentAccountHash, flag, note,
-				response -> { done.accept(null); SwingUtilities.invokeLater(EventsPanel.this::refresh); },
+			long account = currentAccountHash;
+			apiService.setRegistrationFlag(event.getId(), account, flag, note,
+				response -> { done.accept(null); refreshIfSame(account); },
 				error -> done.accept(error.getMessage()));
 		}
 
 		@Override
 		public void withdraw(EventsResponse.EventSummary event, Consumer<String> done) {
 			if (!canAct(done)) return;
-			apiService.cancelEventRegistration(event.getId(), currentAccountHash,
-				response -> { done.accept(null); SwingUtilities.invokeLater(EventsPanel.this::refresh); },
+			long account = currentAccountHash;
+			apiService.cancelEventRegistration(event.getId(), account,
+				response -> { done.accept(null); refreshIfSame(account); },
 				error -> done.accept(error.getMessage()));
 		}
 
 		@Override
 		public void showBuyIn(EventsResponse.EventSummary event) {
-			EventsPanel.this.showBuyIn(event);
+			showNotice(event, null);
 		}
 
 		private boolean canAct(Consumer<String> done) {
@@ -390,12 +397,21 @@ public class EventsPanel extends JPanel {
 			done.accept("Log in to sign up");
 			return false;
 		}
+
+		/** A reply that lands after logout or an account switch is dropped. EDT only. */
+		private boolean sameSession(long account) {
+			return memberSession && currentAccountHash == account;
+		}
+
+		private void refreshIfSame(long account) {
+			SwingUtilities.invokeLater(() -> { if (sameSession(account)) refresh(); });
+		}
 	};
 
-	/** EDT only. */
-	private void showBuyIn(EventsResponse.EventSummary event) {
+	/** After signing up (and from the Pay button): the buy-in to pay and/or the admin's message. EDT only. */
+	private void showNotice(EventsResponse.EventSummary event, String message) {
 		noticeLayer.removeAll();
-		BuyInNotice notice = new BuyInNotice(event.getName(), event.getBuyInGp(),
+		SignUpNotice notice = new SignUpNotice(event.getName(), event.getBuyInGp(), message,
 			(rank, label) -> { if (rankIcons != null) rankIcons.apply(rank, label, 13); },
 			() -> { noticeLayer.setVisible(false); noticeLayer.removeAll(); });
 		notice.setPreferredSize(new Dimension(205, notice.getPreferredSize().height));

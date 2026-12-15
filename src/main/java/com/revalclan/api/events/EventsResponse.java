@@ -37,7 +37,9 @@ public class EventsResponse extends ApiResponse {
         private List<EventRegistration> registrations;
         /** Admin-set buy-in in GP; null or 0 when the event is free. */
         private Long buyInGp;
-        /** This account's own draft flag + note, from the per-account sign-up lookup (not the public list). */
+        /** This account's own sign-up from GET /events/me (the public list is cached and by nickname). */
+        private transient boolean mineLoaded;
+        private transient String myStatus;
         private transient String myFlag;
         private transient String myNote;
 

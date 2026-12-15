@@ -27,7 +27,7 @@ public class EventCard extends JPanel {
 					 SignUpSection.Actions signUpActions, Runnable onOpen) {
 		this.event = event;
 		this.isActive = isActive;
-		this.registrationStatus = findRegistrationStatus(currentPlayerName);
+		this.registrationStatus = event.isMineLoaded() ? event.getMyStatus() : findRegistrationStatus(currentPlayerName);
 		this.openable = onOpen != null;
 
 		setLayout(new BorderLayout());

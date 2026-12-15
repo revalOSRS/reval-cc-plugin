@@ -114,7 +114,8 @@ public class SignUpSection extends JPanel {
 				break;
 			default:
 				if (isSignedUp()) buildSignedUp();
-				else if (!event.isSignUpOpen()) buildClosed();
+				else if (status != null) buildNotice("Sign-up declined", "Think it's wrong? Ask an admin.");
+				else if (!event.isSignUpOpen()) buildNotice("Sign-ups are closed", "Teams are being drafted.");
 				else buildSignUpPrompt();
 		}
 		if (error != null) {
@@ -172,8 +173,9 @@ public class SignUpSection extends JPanel {
 		title.setMaximumSize(new Dimension(Integer.MAX_VALUE, 16));
 		title.add(Labels.bold("Requirements", UIConstants.TEXT_PRIMARY), BorderLayout.WEST);
 		int unmet = unmetCount();
-		title.add(Labels.small(unmet == 0 ? "All met" : unmet + " not met",
-			unmet == 0 ? UIConstants.ACCENT_GREEN : UIConstants.ERROR_COLOR), BorderLayout.EAST);
+		if (unmet > 0) title.add(Labels.small(unmet + " not met", UIConstants.ERROR_COLOR), BorderLayout.EAST);
+		else if (event.getRequirements().stream().allMatch(r -> Boolean.TRUE.equals(r.getMet())))
+			title.add(Labels.small("All met", UIConstants.ACCENT_GREEN), BorderLayout.EAST);
 		list.add(title);
 		list.add(gap(4));
 		for (EventsResponse.Requirement r : event.getRequirements()) {
@@ -186,16 +188,20 @@ public class SignUpSection extends JPanel {
 	private JComponent requirementRow(EventsResponse.Requirement r, boolean showHaveLabel) {
 		Color dot = r.getMet() == null ? UIConstants.TEXT_MUTED : r.getMet() ? UIConstants.ACCENT_GREEN : UIConstants.ERROR_COLOR;
 		JPanel row = Labels.row();
-		JPanel left = Labels.flow();
-		((FlowLayout) left.getLayout()).setHgap(0);
-		left.add(new ColorDot(dot, 6));
-		left.add(Box.createHorizontalStrut(6));
-		left.add(Labels.small(r.getLabel(), Boolean.FALSE.equals(r.getMet()) ? UIConstants.TEXT_PRIMARY : UIConstants.TEXT_SECONDARY));
-		row.add(left, BorderLayout.WEST);
+		((BorderLayout) row.getLayout()).setHgap(6);
+		JPanel dotCell = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 4)); // dot sits on the first line
+		dotCell.setOpaque(false);
+		dotCell.add(new ColorDot(dot, 6));
+		row.add(dotCell, BorderLayout.WEST);
+		// Long names ("Theatre of Blood: Hard Mode 50 KC") wrap instead of running under the value
+		row.add(Labels.wrapped(r.getLabel(), FontManager.getRunescapeSmallFont(),
+			Boolean.FALSE.equals(r.getMet()) ? UIConstants.TEXT_PRIMARY : UIConstants.TEXT_SECONDARY, 105), BorderLayout.CENTER);
 		if (r.getHave() != null) {
-			row.add(Labels.small((showHaveLabel ? "you: " : "") + r.getHave(), dot), BorderLayout.EAST);
+			JLabel have = Labels.small((showHaveLabel ? "you: " : "") + r.getHave(), dot);
+			have.setVerticalAlignment(SwingConstants.TOP);
+			row.add(have, BorderLayout.EAST);
 		}
-		row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 15));
+		row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
 		return row;
 	}
 
@@ -241,17 +247,17 @@ public class SignUpSection extends JPanel {
 		add(ok);
 	}
 
-	// ---- Sign-ups closed (planning: the draft is running) ----
+	// ---- Can't sign up here (declined, or planning: the draft is running) ----
 
-	private void buildClosed() {
+	private void buildNotice(String title, String text) {
 		RoundedPanel box = new RoundedPanel(new BorderLayout(), 8);
 		box.setBackground(UIConstants.ROW_BG);
 		box.setBorder(new EmptyBorder(8, 8, 8, 8));
 		box.setAlignmentX(Component.LEFT_ALIGNMENT);
 		JPanel inner = Labels.column();
-		inner.add(Labels.bold("Sign-ups are closed", UIConstants.TEXT_SECONDARY));
+		inner.add(Labels.bold(title, UIConstants.TEXT_SECONDARY));
 		inner.add(gap(3));
-		inner.add(Labels.wrapped("Teams are being drafted.", FontManager.getRunescapeSmallFont(), UIConstants.TEXT_MUTED, 150));
+		inner.add(Labels.wrapped(text, FontManager.getRunescapeSmallFont(), UIConstants.TEXT_MUTED, 150));
 		box.add(inner, BorderLayout.CENTER);
 		box.setMaximumSize(new Dimension(Integer.MAX_VALUE, box.getPreferredSize().height));
 		add(box);
@@ -312,22 +318,6 @@ public class SignUpSection extends JPanel {
 	/** The player's own flag + note, with Edit; or an invite to add one. */
 	private JComponent flagSummary(boolean editable) {
 		Flag flag = Flag.of(event.getMyFlag());
-		RoundedPanel box = new RoundedPanel(new BorderLayout(), 8) {
-			@Override
-			protected void paintComponent(Graphics g) {
-				super.paintComponent(g);
-				Graphics2D g2 = (Graphics2D) g.create();
-				g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-				g2.setColor(flag != null ? Colors.withAlpha(flag.color, 90) : UIConstants.BORDER_COLOR);
-				if (flag == null) g2.setStroke(new BasicStroke(1, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1, new float[]{3, 3}, 0));
-				g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 8, 8);
-				g2.dispose();
-			}
-		};
-		box.setBackground(flag != null ? Colors.withAlpha(flag.color, 22) : UIConstants.ROW_BG);
-		box.setBorder(new EmptyBorder(7, 8, 7, 8));
-		box.setAlignmentX(Component.LEFT_ALIGNMENT);
-
 		if (flag == null) {
 			JPanel col = Labels.column();
 			col.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -339,31 +329,45 @@ public class SignUpSection extends JPanel {
 			col.add(gap(4));
 			col.add(Labels.wrapped(NOT_SURE, FontManager.getRunescapeSmallFont(), UIConstants.TEXT_MUTED, 165));
 			return col;
-		} else {
-			JPanel head = Labels.row();
-			JPanel left = Labels.flow();
-			((FlowLayout) left.getLayout()).setHgap(0);
-			left.add(new ColorDot(flag.color, 7));
-			left.add(Box.createHorizontalStrut(6));
-			left.add(Labels.bold(flag.label, flag.color));
-			head.add(left, BorderLayout.WEST);
-			if (editable) {
-				JButton edit = new OutlineButton("Edit", flag.color);
-				edit.setMargin(new Insets(1, 8, 1, 8));
-				edit.setPreferredSize(new Dimension(edit.getPreferredSize().width, 20));
-				edit.addActionListener(e -> openEditForm());
-				head.add(edit, BorderLayout.EAST);
-			}
-
-			JPanel inner = Labels.column();
-			inner.add(head);
-			String note = event.getMyNote();
-			if (note != null && !note.isEmpty()) {
-				inner.add(gap(4));
-				inner.add(Labels.wrapped(note, FontManager.getRunescapeSmallFont(), UIConstants.TEXT_PRIMARY, 150));
-			}
-			box.add(inner, BorderLayout.CENTER);
 		}
+		RoundedPanel box = new RoundedPanel(new BorderLayout(), 8) {
+			@Override
+			protected void paintComponent(Graphics g) {
+				super.paintComponent(g);
+				Graphics2D g2 = (Graphics2D) g.create();
+				g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+				g2.setColor(Colors.withAlpha(flag.color, 90));
+				g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 8, 8);
+				g2.dispose();
+			}
+		};
+		box.setBackground(Colors.withAlpha(flag.color, 22));
+		box.setBorder(new EmptyBorder(7, 8, 7, 8));
+		box.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+		JPanel head = Labels.row();
+		JPanel left = Labels.flow();
+		((FlowLayout) left.getLayout()).setHgap(0);
+		left.add(new ColorDot(flag.color, 7));
+		left.add(Box.createHorizontalStrut(6));
+		left.add(Labels.bold(flag.label, flag.color));
+		head.add(left, BorderLayout.WEST);
+		if (editable) {
+			JButton edit = new OutlineButton("Edit", flag.color);
+			edit.setMargin(new Insets(1, 8, 1, 8));
+			edit.setPreferredSize(new Dimension(edit.getPreferredSize().width, 20));
+			edit.addActionListener(e -> openEditForm());
+			head.add(edit, BorderLayout.EAST);
+		}
+
+		JPanel inner = Labels.column();
+		inner.add(head);
+		String note = event.getMyNote();
+		if (note != null && !note.isEmpty()) {
+			inner.add(gap(4));
+			inner.add(Labels.wrapped(note, FontManager.getRunescapeSmallFont(), UIConstants.TEXT_PRIMARY, 150));
+		}
+		box.add(inner, BorderLayout.CENTER);
 		box.setMaximumSize(new Dimension(Integer.MAX_VALUE, box.getPreferredSize().height));
 		return box;
 	}
@@ -395,6 +399,8 @@ public class SignUpSection extends JPanel {
 		add(gap(6));
 
 		JLabel meaning = Labels.small(" ", UIConstants.TEXT_SECONDARY);
+		NoteArea area = new NoteArea(draftNote);
+		area.setEnabled(draftFlag != null); // the note belongs to a flag; without one it isn't saved
 		JPanel chips = new JPanel(new GridLayout(1, 3, 4, 0));
 		chips.setOpaque(false);
 		chips.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -407,6 +413,7 @@ public class SignUpSection extends JPanel {
 				draftFlag = draftFlag == f ? null : f;   // click again to clear
 				for (FlagChip c : chipViews) c.setSelected(c.flag == draftFlag);
 				showMeaning(meaning);
+				area.setEnabled(draftFlag != null);
 			});
 			chip.setSelected(f == draftFlag);
 			chips.add(chip);
@@ -418,7 +425,6 @@ public class SignUpSection extends JPanel {
 		add(gap(6));
 
 		JLabel counter = Labels.small(draftNote.length() + "/" + NOTE_MAX, UIConstants.TEXT_MUTED);
-		NoteArea area = new NoteArea(draftNote);
 		area.getDocument().addDocumentListener(new DocumentListener() {
 			private void changed() {
 				draftNote = area.getText();
@@ -443,7 +449,11 @@ public class SignUpSection extends JPanel {
 		noteBox.setBackground(UIConstants.ROW_BG);
 		noteBox.setBorder(new EmptyBorder(6, 7, 6, 7));
 		noteBox.setAlignmentX(Component.LEFT_ALIGNMENT);
-		noteBox.add(area, BorderLayout.CENTER);
+		JScrollPane scroll = new JScrollPane(area, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+		scroll.setBorder(null);
+		scroll.setOpaque(false);
+		scroll.getViewport().setOpaque(false);
+		noteBox.add(scroll, BorderLayout.CENTER);
 		area.addFocusListener(new java.awt.event.FocusAdapter() {
 			public void focusGained(java.awt.event.FocusEvent e) { noteBox.repaint(); }
 			public void focusLost(java.awt.event.FocusEvent e) { noteBox.repaint(); }
@@ -625,7 +635,7 @@ public class SignUpSection extends JPanel {
 		}
 	}
 
-	/** Three-line note field with a placeholder and a hard length cap. */
+	/** Three-line note field with a placeholder and a hard length cap; disabled until a flag is picked. */
 	static final class NoteArea extends JTextArea {
 		NoteArea(String text) {
 			super(text, 3, 10);
@@ -658,6 +668,10 @@ public class SignUpSection extends JPanel {
 				g.setColor(UIConstants.TEXT_MUTED);
 				g.setFont(getFont());
 				FontMetrics fm = g.getFontMetrics();
+				if (!isEnabled()) {
+					g.drawString("Pick a flag to add a note", 0, fm.getAscent());
+					return;
+				}
 				g.drawString("e.g. Away Sat-Sun, online", 0, fm.getAscent());
 				g.drawString("evenings after 18:00", 0, fm.getAscent() + fm.getHeight());
 			}
