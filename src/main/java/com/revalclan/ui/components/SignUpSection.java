@@ -453,6 +453,7 @@ public class SignUpSection extends JPanel {
 		scroll.setBorder(null);
 		scroll.setOpaque(false);
 		scroll.getViewport().setOpaque(false);
+		slimScrollBar(scroll.getVerticalScrollBar());
 		noteBox.add(scroll, BorderLayout.CENTER);
 		area.addFocusListener(new java.awt.event.FocusAdapter() {
 			public void focusGained(java.awt.event.FocusEvent e) { noteBox.repaint(); }
@@ -566,6 +567,38 @@ public class SignUpSection extends JPanel {
 
 	private static Component gap(int h) {
 		return Box.createRigidArea(new Dimension(0, h));
+	}
+
+	/** Thin rounded thumb, no track or arrow buttons. */
+	private static void slimScrollBar(JScrollBar bar) {
+		bar.setOpaque(false);
+		bar.setPreferredSize(new Dimension(8, 0));
+		bar.setUI(new javax.swing.plaf.basic.BasicScrollBarUI() {
+			@Override
+			protected JButton createDecreaseButton(int orientation) { return noButton(); }
+
+			@Override
+			protected JButton createIncreaseButton(int orientation) { return noButton(); }
+
+			@Override
+			protected void paintTrack(Graphics g, JComponent c, Rectangle r) { }
+
+			@Override
+			protected void paintThumb(Graphics g, JComponent c, Rectangle r) {
+				if (r.isEmpty()) return;
+				Graphics2D g2 = (Graphics2D) g.create();
+				g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+				g2.setColor(UIConstants.TEXT_MUTED);
+				g2.fillRoundRect(r.x + 4, r.y, r.width - 4, r.height, 4, 4); // 4px gap from the text
+				g2.dispose();
+			}
+
+			private JButton noButton() {
+				JButton b = new JButton();
+				b.setPreferredSize(new Dimension(0, 0));
+				return b;
+			}
+		});
 	}
 
 	private static JButton fullWidthButton(String text, Color color) {
