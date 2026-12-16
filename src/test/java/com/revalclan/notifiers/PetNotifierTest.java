@@ -389,6 +389,7 @@ public class PetNotifierTest {
 		ticks(PetNotifier.SOURCE_TICKS + 1);
 		pets.onLootReceived(new LootReceived("Supply crate", 0, LootRecordType.EVENT, Collections.emptyList(), 1, null));
 		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
 		assertNull(only().get("source"));
 	}
 
@@ -411,8 +412,9 @@ public class PetNotifierTest {
 
 	@Test public void twoDifferentKillsInTheWindowSendNoSource() {
 		npcLoot("Chaos Elemental");
-		npcLoot("Skeleton");
+		npcLoot("Chaos Fanatic");
 		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
 		assertNull(only().get("source"));
 	}
 
@@ -465,9 +467,11 @@ public class PetNotifierTest {
 
 	@Test public void aSecondPetBeforeTheWindowClosesSendsTheFirstWithoutAnInferredSource() {
 		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
 		npcLoot("Chaos Elemental");
 		ticks(1);
 		pets.onChatMessage(BACKPACK);
+		pets.onClanNotification("Alice feels something weird sneaking into backpack: Pet snakeling at 38 killcount.");
 		ticks(1);
 		npcLoot("Zulrah");
 		ticks(PetNotifier.MAX_TICKS_WAIT + 2);
@@ -481,10 +485,12 @@ public class PetNotifierTest {
 		npcLoot("Chaos Elemental");
 		pets.onHop();
 		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
 		assertNull(only().get("source"));
 
 		sent.clear();
 		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
 		pets.onHop();
 		npcLoot("Chaos Fanatic");
 		assertNull(only().get("source"));
@@ -564,5 +570,35 @@ public class PetNotifierTest {
 		npcLoot("Chaos Elemental");
 		pets.onChatMessage(FOLLOW);
 		assertNull(only().get("source"));
+	}
+
+	@Test public void theNextPetsBroadcastDuringTheLootWaitIsKeptForIt() {
+		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 42 kills.");
+		ticks(1);
+		pets.onClanNotification("Alice feels something weird sneaking into backpack: Pet snakeling at 10 killcount from Zulrah.");
+		pets.onChatMessage(BACKPACK);
+		ticks(PetNotifier.MAX_TICKS_WAIT + 2);
+		assertEquals(2, sent.size());
+		assertEquals("Pet chaos elemental", sent.get(0).get("petName"));
+		assertTrue(String.valueOf(sent.get(0).get("killCount")).contains("42"));
+		assertNull(sent.get(0).get("source"));
+		assertEquals("Pet snakeling", sent.get(1).get("petName"));
+		assertTrue(String.valueOf(sent.get(1).get("killCount")).contains("10"));
+		assertEquals("Zulrah", sent.get(1).get("source"));
+	}
+
+	@Test public void aSecondCountForTheSamePetBelongsToTheNextDrop() {
+		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 42 kills.");
+		ticks(1);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 43 kills from Chaos Elemental.");
+		pets.onChatMessage(FOLLOW);
+		ticks(PetNotifier.MAX_TICKS_WAIT + 2);
+		assertEquals(2, sent.size());
+		assertTrue(String.valueOf(sent.get(0).get("killCount")).contains("42"));
+		assertNull(sent.get(0).get("source"));
+		assertTrue(String.valueOf(sent.get(1).get("killCount")).contains("43"));
+		assertEquals("Chaos Elemental", sent.get(1).get("source"));
 	}
 }

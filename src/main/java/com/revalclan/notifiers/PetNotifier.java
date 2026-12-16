@@ -225,6 +225,7 @@ public class PetNotifier extends BaseNotifier {
 	@Override
 	public void reset() {
 		clearPending();
+		clearEarly();
 		recentLoot.clear();
 	}
 
@@ -245,7 +246,7 @@ public class PetNotifier extends BaseNotifier {
 		flush();
 	}
 
-	/** The pending drop is done. Recent loot stays: the next pet may share the kill window. */
+	/** The pending drop is done. Recent loot and early evidence stay: they may belong to the next pet. */
 	private void clearPending() {
 		gameMessage = null;
 		wouldHave = false;
@@ -258,7 +259,6 @@ public class PetNotifier extends BaseNotifier {
 		popupStarted = false;
 		broadcastSource = null;
 		noInference = false;
-		clearEarly();
 	}
 
 	private void startDrop(String message) {
@@ -285,7 +285,11 @@ public class PetNotifier extends BaseNotifier {
 
 	/** Evidence for a drop; the count and source only stick to the pet they name. */
 	private void offer(String name, boolean fromNewLogEntry, String milestone, String source) {
-		if (gameMessage == null) {
+		// Another pet, or a second count for this one: it's the next drop's broadcast, arriving
+		// while this drop waits out its loot window.
+		boolean nextDrop = gameMessage != null && petName != null
+			&& (!name.equalsIgnoreCase(petName) || (milestone != null && killCount != null));
+		if (gameMessage == null || nextDrop) {
 			if (earlyName == null) earlyName = name;
 			if (name.equalsIgnoreCase(earlyName)) {
 				earlyNewLog |= fromNewLogEntry;
@@ -504,6 +508,9 @@ public class PetNotifier extends BaseNotifier {
 		Map.entry("butch", Set.of("vardorvis")),
 		Map.entry("lil'viathan", Set.of("the leviathan")),
 		Map.entry("wisp", Set.of("the whisperer")),
+		Map.entry("skotos", Set.of("skotizo")),
+		Map.entry("moxi", Set.of("amoxliatl")),
+		Map.entry("little nightmare", Set.of("the nightmare", "phosani's nightmare")),
 		Map.entry("yami", Set.of("yama"))
 	);
 
