@@ -4,6 +4,10 @@ import com.revalclan.collectionlog.GreenlogCounterSnapshot;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ScriptID;
 import net.runelite.api.gameval.VarClientID;
+import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.NpcLootReceived;
+import net.runelite.client.plugins.loottracker.LootReceived;
+import net.runelite.http.api.loottracker.LootRecordType;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -24,6 +28,9 @@ import java.util.regex.Pattern;
  * Evidence may arrive before the personal message, so it is kept for a few ticks.
  * Without a name the event still goes out; the server keeps it pending and names it
  * from the next collection log sync or an admin.
+ * <p>
+ * The source is the NPC the pet came from: the broadcast's "from X" when it has one,
+ * else the NPC whose loot arrived on (or right next to) the pet's tick.
  */
 @Slf4j
 @Singleton
@@ -59,6 +66,7 @@ public class PetNotifier extends BaseNotifier {
 	);
 
 	private static final Pattern SOURCE_SUFFIX = Pattern.compile("\\s+from\\s+.+$", Pattern.CASE_INSENSITIVE);
+	private static final Pattern SOURCE_NAME = Pattern.compile("\\sfrom\\s+(?<source>.+?)\\.?$", Pattern.CASE_INSENSITIVE);
 
 	private static final String POPUP_PREFIX = "New item:";
 
@@ -68,6 +76,8 @@ public class PetNotifier extends BaseNotifier {
 	static final int MILESTONE_WAIT = 3;
 	/** How long evidence seen before the personal message stays usable. */
 	static final int LOOKBACK_TICKS = 5;
+	/** NPC loot this many ticks either side of the personal message counts as the pet's source. */
+	static final int SOURCE_TICKS = 2;
 
 	// The pending drop, from its personal message until it is sent (null when none).
 	private String gameMessage;
@@ -88,6 +98,16 @@ public class PetNotifier extends BaseNotifier {
 	private int earlyAge;
 
 	private boolean popupStarted;
+
+	// Ticks seen by onGameTick, and the latest NPC loot (any source of loot, not only watched drops).
+	private int tick;
+	private String lootSource;
+	private int lootTick;
+	/** Tick of the pending drop's personal message. */
+	private int dropTick;
+	/** The broadcast's "from X" for the pending drop, or before one. */
+	private String broadcastSource;
+	private String earlySource;
 
 	@Override
 	public boolean isEnabled() {
@@ -133,6 +153,12 @@ public class PetNotifier extends BaseNotifier {
 			return;
 		}
 		if (!isLocalPlayer(clan.group("user"))) return;
+		String source = parseSource(clan.group("milestone"));
+		if (source == null) source = parseSource(clan.group("pet"));
+		if (source != null) {
+			if (gameMessage == null) earlySource = source;
+			else broadcastSource = source;
+		}
 		offer(broadcastPetName(clan.group("pet")), false, parseMilestone(clan.group("milestone")));
 	}
 
@@ -151,7 +177,26 @@ public class PetNotifier extends BaseNotifier {
 		}
 	}
 
+	/** NPC kills: the latest one is the likely source of a pet on the same tick. */
+	@Subscribe
+	public void onNpcLootReceived(NpcLootReceived event) {
+		recordLoot(event.getNpc().getName());
+	}
+
+	/** Bosses whose loot only reaches the loot tracker (Araxxor, the Whisperer, ...). */
+	@Subscribe
+	public void onLootReceived(LootReceived event) {
+		if (event.getType() == LootRecordType.NPC) recordLoot(event.getName());
+	}
+
+	private void recordLoot(String name) {
+		if (name == null || name.isEmpty()) return;
+		lootSource = name;
+		lootTick = tick;
+	}
+
 	public void onGameTick() {
+		tick++;
 		if (gameMessage == null) {
 			if (earlyName != null || earlyMilestone != null) {
 				if (++earlyAge > LOOKBACK_TICKS) clearEarly();
@@ -183,11 +228,14 @@ public class PetNotifier extends BaseNotifier {
 		killCount = null;
 		pendingData = null;
 		popupStarted = false;
+		broadcastSource = null;
 		clearEarly();
 	}
 
 	private void startDrop(String message) {
 		gameMessage = message;
+		dropTick = tick;
+		broadcastSource = earlySource;
 		wouldHave = message.toLowerCase(Locale.ROOT).contains("would have been");
 		ticksWaited = 0;
 		ticksNamed = 0;
@@ -225,6 +273,7 @@ public class PetNotifier extends BaseNotifier {
 		earlyName = null;
 		earlyNewLog = false;
 		earlyMilestone = null;
+		earlySource = null;
 		earlyAge = 0;
 	}
 
@@ -241,8 +290,26 @@ public class PetNotifier extends BaseNotifier {
 		petData.put("obtained", !wouldHave || newLogEntry);
 		if (petName != null && !petName.isEmpty()) petData.put("petName", petName);
 		if (killCount != null && !killCount.isEmpty()) petData.put("killCount", killCount);
+		String source = petSource();
+		if (source != null) petData.put("source", source);
 		if (petName == null) log.debug("Pet sent without a name after {} ticks: {}", ticksWaited, gameMessage);
 		sendNotification(petData);
+	}
+
+	/** The broadcast's "from X", else the NPC whose loot landed within a couple of ticks of the drop. */
+	private String petSource() {
+		if (broadcastSource != null) return broadcastSource;
+		if (lootSource != null && Math.abs(lootTick - dropTick) <= SOURCE_TICKS) return lootSource;
+		return null;
+	}
+
+	/** "38 killcount from Zulrah." → "Zulrah"; null when there is no "from". */
+	static String parseSource(String raw) {
+		if (raw == null) return null;
+		Matcher m = SOURCE_NAME.matcher(raw.trim());
+		if (!m.find()) return null;
+		String source = m.group("source").trim();
+		return source.isEmpty() ? null : source;
 	}
 
 	/** Trust system broadcasts; the catalogue only disambiguates a pet's own final period. */

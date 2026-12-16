@@ -12,6 +12,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import net.runelite.api.Client;
+import net.runelite.api.NPC;
+import net.runelite.client.events.NpcLootReceived;
+import net.runelite.client.plugins.loottracker.LootReceived;
+import net.runelite.http.api.loottracker.LootRecordType;
+import java.util.Collections;
 import net.runelite.api.Player;
 import net.runelite.api.ScriptID;
 import net.runelite.api.WorldType;
@@ -316,5 +321,74 @@ public class PetNotifierTest {
 		assertEquals("38 killcount", PetNotifier.parseMilestone("38 killcount from Zulrah."));
 		assertNull(PetNotifier.parseMilestone("killcount."));
 		assertNull(PetNotifier.parseMilestone(null));
+	}
+
+	// ---- Source: where the pet came from ----
+
+	private void npcLoot(String name) {
+		NPC npc = mock(NPC.class);
+		when(npc.getName()).thenReturn(name);
+		pets.onNpcLootReceived(new NpcLootReceived(npc, Collections.emptyList()));
+	}
+
+	@Test public void takesTheSourceFromTheBroadcast() {
+		pets.onChatMessage(BACKPACK);
+		pets.onClanNotification("Alice feels something weird sneaking into backpack: Pet snakeling at 38 killcount from Zulrah.");
+		assertEquals("Zulrah", only().get("source"));
+
+		sent.clear();
+		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Huberte from Hueycoatl.");
+		assertEquals("Hueycoatl", only().get("source"));
+	}
+
+	@Test public void takesTheSourceFromTheKillOnThePetsTick() {
+		npcLoot("Chaos Elemental");
+		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
+		Map<String, Object> pet = only();
+		assertEquals("Pet chaos elemental", pet.get("petName"));
+		assertEquals("Chaos Elemental", pet.get("source"));
+	}
+
+	@Test public void lootThatLandsATickAfterTheMessageStillCounts() {
+		pets.onChatMessage(FOLLOW);
+		pets.onGameTick();
+		npcLoot("Chaos Fanatic");
+		assertEquals("Chaos Fanatic", only().get("source"));
+	}
+
+	@Test public void broadcastSourceBeatsTheLastKill() {
+		npcLoot("Snake");
+		pets.onChatMessage(BACKPACK);
+		pets.onClanNotification("Alice feels something weird sneaking into backpack: Pet snakeling at 38 killcount from Zulrah.");
+		assertEquals("Zulrah", only().get("source"));
+	}
+
+	@Test public void aStaleKillIsNotTheSource() {
+		npcLoot("Chaos Elemental");
+		ticks(PetNotifier.SOURCE_TICKS + 1);
+		pets.onChatMessage(BACKPACK);
+		pets.onClanNotification("Alice feels something weird sneaking into backpack: Heron at 8,426,283 XP.");
+		assertNull(only().get("source"));
+	}
+
+	@Test public void lootTrackerNpcLootCountsButOtherLootDoesNot() {
+		pets.onLootReceived(new LootReceived("Araxxor", 0, LootRecordType.NPC, Collections.emptyList(), 1, null));
+		pets.onChatMessage(FOLLOW);
+		assertEquals("Araxxor", only().get("source"));
+
+		sent.clear();
+		ticks(PetNotifier.SOURCE_TICKS + 1);
+		pets.onLootReceived(new LootReceived("Supply crate", 0, LootRecordType.EVENT, Collections.emptyList(), 1, null));
+		pets.onChatMessage(FOLLOW);
+		assertNull(only().get("source"));
+	}
+
+	@Test public void parsesTheSourceSuffix() {
+		assertEquals("Zulrah", PetNotifier.parseSource("38 killcount from Zulrah."));
+		assertEquals("Maggot King", PetNotifier.parseSource("35 kills from Maggot King"));
+		assertNull(PetNotifier.parseSource("4,001 kills."));
+		assertNull(PetNotifier.parseSource(null));
 	}
 }

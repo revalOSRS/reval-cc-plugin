@@ -211,6 +211,7 @@ public class RevalClanPlugin extends Plugin {
 		sessionTracker.recoverPersistedSessions(0);
 
 		eventBus.register(lootNotifier);
+		eventBus.register(petNotifier);
 		eventBus.register(clanBrowserManager);
 		clanBrowserManager.startUp();
 		eventBus.register(clogPersonalBestCapture);
@@ -306,6 +307,7 @@ public class RevalClanPlugin extends Plugin {
 		}
 
 		eventBus.unregister(lootNotifier);
+		eventBus.unregister(petNotifier);
 		eventBus.unregister(clanBrowserManager);
 		clanBrowserManager.shutDown();
 		eventBus.unregister(clogPersonalBestCapture);
