@@ -358,6 +358,7 @@ public class PetNotifierTest {
 
 	@Test public void lootThatLandsATickAfterTheMessageStillCounts() {
 		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
 		ticks(1);
 		npcLoot("Chaos Fanatic");
 		assertEquals("Chaos Fanatic", only().get("source"));
@@ -373,14 +374,15 @@ public class PetNotifierTest {
 	@Test public void aStaleKillIsNotTheSource() {
 		npcLoot("Chaos Elemental");
 		ticks(PetNotifier.SOURCE_TICKS + 1);
-		pets.onChatMessage(BACKPACK);
-		pets.onClanNotification("Alice feels something weird sneaking into backpack: Heron at 8,426,283 XP.");
+		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
 		assertNull(only().get("source"));
 	}
 
 	@Test public void lootTrackerNpcLootCountsButOtherLootDoesNot() {
 		pets.onLootReceived(new LootReceived("Araxxor", 0, LootRecordType.NPC, Collections.emptyList(), 1, null));
 		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Nid at 300 kills.");
 		assertEquals("Araxxor", only().get("source"));
 
 		sent.clear();
@@ -418,6 +420,7 @@ public class PetNotifierTest {
 		npcLoot("Chaos Elemental");
 		pets.onLootReceived(new LootReceived("Chaos Elemental", 0, LootRecordType.NPC, Collections.emptyList(), 1, null));
 		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
 		assertEquals("Chaos Elemental", only().get("source"));
 	}
 
@@ -425,10 +428,12 @@ public class PetNotifierTest {
 		npcLoot("Chaos Elemental");
 		ticks(PetNotifier.SOURCE_TICKS);
 		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
 		assertEquals("Chaos Elemental", only().get("source"));
 
 		sent.clear();
 		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
 		ticks(PetNotifier.SOURCE_TICKS + 1);
 		npcLoot("Chaos Elemental");
 		assertNull(only().get("source"));
@@ -454,6 +459,7 @@ public class PetNotifierTest {
 		npcLoot("Chaos Elemental");
 		pets.reset();
 		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
 		assertNull(only().get("source"));
 	}
 
@@ -545,5 +551,18 @@ public class PetNotifierTest {
 		pets.onChatMessage(FOLLOW);
 		pets.flushPending();
 		assertTrue(sent.isEmpty());
+	}
+
+	@Test public void aKillThePetCannotComeFromIsNotItsSource() {
+		npcLoot("Goblin");
+		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
+		assertNull(only().get("source"));
+	}
+
+	@Test public void anUnnamedOrUnlistedPetGetsNoInferredSource() {
+		npcLoot("Chaos Elemental");
+		pets.onChatMessage(FOLLOW);
+		assertNull(only().get("source"));
 	}
 }

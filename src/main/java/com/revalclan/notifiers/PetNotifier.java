@@ -335,15 +335,16 @@ public class PetNotifier extends BaseNotifier {
 		if (broadcastSource != null) return broadcastSource;
 		// Sent early (a second pet, a logout) or across a hop: the kill window isn't trustworthy.
 		if (noInference || client.getTickCount() - dropTick <= SOURCE_TICKS) return null;
-		// Skilling and minigame pets come from no NPC, whatever was killed nearby.
-		if (isNonNpcPet(petName) || (killCount != null && killCount.toUpperCase(Locale.ROOT).contains("XP"))) return null;
+		// Only NPCs this pet can come from: a missed boss loot must not hand the pet to a nearby goblin.
+		Set<String> possible = petName == null ? null : PET_NPCS.get(petName.toLowerCase(Locale.ROOT).trim());
+		if (possible == null) return null;
 		String found = null;
 		Set<String> seen = new HashSet<>();
 		for (Loot loot : recentLoot) {
 			if (Math.abs(loot.tick - dropTick) > SOURCE_TICKS) continue;
 			if (seen.add(loot.name.toLowerCase(Locale.ROOT))) found = loot.name;
 		}
-		return seen.size() == 1 ? found : null;
+		return seen.size() == 1 && possible.contains(found.toLowerCase(Locale.ROOT)) ? found : null;
 	}
 
 	private static final class Loot {
@@ -466,16 +467,45 @@ public class PetNotifier extends BaseNotifier {
 		"quetzin"
 	);
 
-	/** Pets from skilling, minigames, clues and hunting: never an NPC's loot. */
-	private static final Set<String> NON_NPC_PETS = Set.of(
-		"baby chinchompa", "beaver", "giant squirrel", "heron", "rift guardian", "rock golem", "rocky", "soup", "tangleroot",
-		"abyssal protector", "bloodhound", "chompy chick", "herbi", "lil' creator", "pet penance queen", "quetzin",
-		"phoenix", "tiny tempor"
+	/**
+	 * NPCs whose kill can drop each boss pet (lower case). A pet missing here never gets
+	 * an inferred source: skilling, minigame and raid pets, and any boss not listed.
+	 */
+	static final Map<String, Set<String>> PET_NPCS = Map.ofEntries(
+		Map.entry("abyssal orphan", Set.of("abyssal sire")),
+		Map.entry("baby mole", Set.of("giant mole")),
+		Map.entry("callisto cub", Set.of("callisto", "artio")),
+		Map.entry("hellpuppy", Set.of("cerberus")),
+		Map.entry("kalphite princess", Set.of("kalphite queen")),
+		Map.entry("pet chaos elemental", Set.of("chaos elemental", "chaos fanatic")),
+		Map.entry("pet dagannoth prime", Set.of("dagannoth prime")),
+		Map.entry("pet dagannoth rex", Set.of("dagannoth rex")),
+		Map.entry("pet dagannoth supreme", Set.of("dagannoth supreme")),
+		Map.entry("pet dark core", Set.of("corporeal beast")),
+		Map.entry("pet general graardor", Set.of("general graardor")),
+		Map.entry("pet k'ril tsutsaroth", Set.of("k'ril tsutsaroth")),
+		Map.entry("pet kraken", Set.of("kraken")),
+		Map.entry("pet kree'arra", Set.of("kree'arra")),
+		Map.entry("pet smoke devil", Set.of("thermonuclear smoke devil")),
+		Map.entry("pet snakeling", Set.of("zulrah")),
+		Map.entry("pet zilyana", Set.of("commander zilyana")),
+		Map.entry("prince black dragon", Set.of("king black dragon")),
+		Map.entry("scorpia's offspring", Set.of("scorpia")),
+		Map.entry("venenatis spiderling", Set.of("venenatis", "spindel")),
+		Map.entry("vet'ion jr.", Set.of("vet'ion", "calvar'ion")),
+		Map.entry("vorki", Set.of("vorkath")),
+		Map.entry("ikkle hydra", Set.of("alchemical hydra")),
+		Map.entry("sraracha", Set.of("sarachnis")),
+		Map.entry("nexling", Set.of("nex")),
+		Map.entry("muphin", Set.of("phantom muspah")),
+		Map.entry("scurry", Set.of("scurrius")),
+		Map.entry("nid", Set.of("araxxor")),
+		Map.entry("baron", Set.of("duke sucellus")),
+		Map.entry("butch", Set.of("vardorvis")),
+		Map.entry("lil'viathan", Set.of("the leviathan")),
+		Map.entry("wisp", Set.of("the whisperer")),
+		Map.entry("yami", Set.of("yama"))
 	);
-
-	static boolean isNonNpcPet(String petName) {
-		return petName != null && NON_NPC_PETS.contains(petName.toLowerCase(Locale.ROOT).trim());
-	}
 
 	/**
 	 * Check if an item name is a known pet
