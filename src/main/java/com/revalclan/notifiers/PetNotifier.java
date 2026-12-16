@@ -14,7 +14,6 @@ import javax.inject.Singleton;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -70,8 +69,7 @@ public class PetNotifier extends BaseNotifier {
 		Pattern.CASE_INSENSITIVE
 	);
 
-	private static final Pattern SOURCE_SUFFIX = Pattern.compile("\\s+from\\s+.+$", Pattern.CASE_INSENSITIVE);
-	private static final Pattern SOURCE_NAME = Pattern.compile("\\sfrom\\s+(?<source>.+?)\\.?$", Pattern.CASE_INSENSITIVE);
+	private static final Pattern SOURCE_SUFFIX = Pattern.compile("\\s+from\\s+(?<source>.+?)\\.?$", Pattern.CASE_INSENSITIVE);
 
 	private static final String POPUP_PREFIX = "New item:";
 
@@ -342,12 +340,12 @@ public class PetNotifier extends BaseNotifier {
 		Set<String> possible = petName == null ? null : PET_NPCS.get(petName.toLowerCase(Locale.ROOT).trim());
 		if (possible == null) return null;
 		String found = null;
-		Set<String> seen = new HashSet<>();
 		for (Loot loot : recentLoot) {
 			if (Math.abs(loot.tick - dropTick) > SOURCE_TICKS) continue;
-			if (seen.add(loot.name.toLowerCase(Locale.ROOT))) found = loot.name;
+			if (found == null) found = loot.name;
+			else if (!found.equalsIgnoreCase(loot.name)) return null;
 		}
-		return seen.size() == 1 && possible.contains(found.toLowerCase(Locale.ROOT)) ? found : null;
+		return found != null && possible.contains(found.toLowerCase(Locale.ROOT)) ? found : null;
 	}
 
 	private static final class Loot {
@@ -363,7 +361,7 @@ public class PetNotifier extends BaseNotifier {
 	/** "38 killcount from Zulrah." → "Zulrah"; null when there is no "from". */
 	static String parseSource(String raw) {
 		if (raw == null) return null;
-		Matcher m = SOURCE_NAME.matcher(raw.trim());
+		Matcher m = SOURCE_SUFFIX.matcher(raw.trim());
 		if (!m.find()) return null;
 		String source = m.group("source").trim();
 		return source.isEmpty() ? null : source;
