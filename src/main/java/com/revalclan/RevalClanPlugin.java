@@ -357,6 +357,7 @@ public class RevalClanPlugin extends Plugin {
 			case LOGIN_SCREEN: {
 				// Before the membership cache resets: loot still waiting out its window goes out
 				lootNotifier.flushPending();
+				petNotifier.flushPending();
 				eventFilterManager.resetSession();
 				revalApiService.resetEventsSession();
 				boolean wasInClan = clanMembership.isMember();

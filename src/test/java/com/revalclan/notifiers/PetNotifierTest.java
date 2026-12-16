@@ -503,4 +503,47 @@ public class PetNotifierTest {
 		npcLoot("Chaos Fanatic");
 		assertNull(only().get("source"));
 	}
+
+	@Test public void aSkillingPetNeverTakesANearbyKill() {
+		npcLoot("Goblin");
+		pets.onChatMessage(BACKPACK);
+		pets.onClanNotification("Alice feels something weird sneaking into backpack: Heron at 8,426,283 XP.");
+		assertNull(only().get("source"));
+
+		sent.clear();
+		npcLoot("Goblin");
+		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Phoenix at 500 kills.");
+		assertNull(only().get("source"));
+	}
+
+	@Test public void aHopForgetsAnEarlyBroadcast() {
+		pets.onClanNotification("Alice feels something weird sneaking into backpack: Pet snakeling at 38 killcount from Zulrah.");
+		pets.onHop();
+		npcLoot("Chaos Elemental");
+		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
+		Map<String, Object> pet = only();
+		assertEquals("Pet chaos elemental", pet.get("petName"));
+		assertEquals("Chaos Elemental", pet.get("source"));
+	}
+
+	@Test public void logoutSendsANamedPetStillInItsWindowWithoutASource() {
+		npcLoot("Chaos Elemental");
+		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
+		ticks(PetNotifier.SOURCE_TICKS);
+		assertTrue(sent.isEmpty());
+		pets.flushPending();
+		assertEquals(1, sent.size());
+		assertEquals("Pet chaos elemental", sent.get(0).get("petName"));
+		assertEquals("120 kills", sent.get(0).get("killCount"));
+		assertNull(sent.get(0).get("source"));
+	}
+
+	@Test public void logoutStillDropsAnUnnamedPet() {
+		pets.onChatMessage(FOLLOW);
+		pets.flushPending();
+		assertTrue(sent.isEmpty());
+	}
 }

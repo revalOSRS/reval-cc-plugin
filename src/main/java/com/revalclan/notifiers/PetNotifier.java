@@ -108,8 +108,8 @@ public class PetNotifier extends BaseNotifier {
 	private final Deque<Loot> recentLoot = new ArrayDeque<>();
 	/** Client tick of the pending drop's personal message. */
 	private int dropTick;
-	/** The pending drop straddles a world hop: loot after it is from another world, so infer nothing. */
-	private boolean hoppedSinceDrop;
+	/** Infer nothing for the pending drop: it straddled a hop, or goes out early on logout. */
+	private boolean noInference;
 	/** The broadcast's "from X" for the pending drop, or before one. */
 	private String broadcastSource;
 	private String earlySource;
@@ -231,7 +231,18 @@ public class PetNotifier extends BaseNotifier {
 	/** World hop: loot from the old world is no one's source on the new one. */
 	public void onHop() {
 		recentLoot.clear();
-		if (gameMessage != null) hoppedSinceDrop = true;
+		clearEarly();
+		if (gameMessage != null) noInference = true;
+	}
+
+	/**
+	 * Logout, before the membership cache resets: a named pet that was only waiting out its
+	 * loot window goes out now, without an inferred source. An unnamed one is dropped, as before.
+	 */
+	public void flushPending() {
+		if (gameMessage == null || petName == null) return;
+		noInference = true;
+		flush();
 	}
 
 	/** The pending drop is done. Recent loot stays: the next pet may share the kill window. */
@@ -246,7 +257,7 @@ public class PetNotifier extends BaseNotifier {
 		pendingData = null;
 		popupStarted = false;
 		broadcastSource = null;
-		hoppedSinceDrop = false;
+		noInference = false;
 		clearEarly();
 	}
 
@@ -322,8 +333,10 @@ public class PetNotifier extends BaseNotifier {
 	/** The broadcast's "from X", else the only NPC whose loot landed within the window; null when unsure. */
 	private String petSource() {
 		if (broadcastSource != null) return broadcastSource;
-		// Sent early (a second pet, a timeout edge) or across a hop: the kill window isn't trustworthy.
-		if (hoppedSinceDrop || client.getTickCount() - dropTick <= SOURCE_TICKS) return null;
+		// Sent early (a second pet, a logout) or across a hop: the kill window isn't trustworthy.
+		if (noInference || client.getTickCount() - dropTick <= SOURCE_TICKS) return null;
+		// Skilling and minigame pets come from no NPC, whatever was killed nearby.
+		if (isNonNpcPet(petName) || (killCount != null && killCount.toUpperCase(Locale.ROOT).contains("XP"))) return null;
 		String found = null;
 		Set<String> seen = new HashSet<>();
 		for (Loot loot : recentLoot) {
@@ -452,6 +465,17 @@ public class PetNotifier extends BaseNotifier {
 		"pet penance queen",
 		"quetzin"
 	);
+
+	/** Pets from skilling, minigames, clues and hunting: never an NPC's loot. */
+	private static final Set<String> NON_NPC_PETS = Set.of(
+		"baby chinchompa", "beaver", "giant squirrel", "heron", "rift guardian", "rock golem", "rocky", "soup", "tangleroot",
+		"abyssal protector", "bloodhound", "chompy chick", "herbi", "lil' creator", "pet penance queen", "quetzin",
+		"phoenix", "tiny tempor"
+	);
+
+	static boolean isNonNpcPet(String petName) {
+		return petName != null && NON_NPC_PETS.contains(petName.toLowerCase(Locale.ROOT).trim());
+	}
 
 	/**
 	 * Check if an item name is a known pet
