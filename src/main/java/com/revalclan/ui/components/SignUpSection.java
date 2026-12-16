@@ -118,6 +118,7 @@ public class SignUpSection extends JPanel {
 				break;
 			default:
 				if (isSignedUp()) buildSignedUp();
+				else if ("cancelled".equalsIgnoreCase(status)) buildNotice("Sign-up withdrawn", "Still want in? Ask an admin.");
 				else if (status != null) buildNotice("Sign-up declined", "Think it's wrong? Ask an admin.");
 				else if (!event.isSignUpOpen()) buildNotice("Sign-ups are closed", "Teams are being drafted.");
 				else buildSignUpPrompt();
@@ -309,7 +310,7 @@ public class SignUpSection extends JPanel {
 			add(flagSummary(open));
 		}
 
-		if (checkIn != null && !checkedIn && checkIn.isOpen()) {
+		if (open && checkIn != null && !checkedIn && checkIn.isOpen()) {
 			add(gap(10));
 			buildCheckIn(checkIn);
 			return; // check-in carries its own Withdraw
@@ -368,6 +369,7 @@ public class SignUpSection extends JPanel {
 		JButton withdraw = new OutlineButton("Withdraw", UIConstants.ERROR_COLOR);
 		withdraw.addActionListener(e -> switchTo(Mode.CONFIRM_WITHDRAW));
 		JButton in = new AccentButton("I'm in", UIConstants.ACCENT_GREEN);
+		in.setForeground(new Color(15, 30, 10)); // white is unreadable on the light green
 		in.addActionListener(e -> {
 			busy("Checking in...");
 			actions.confirm(event, this::finish);

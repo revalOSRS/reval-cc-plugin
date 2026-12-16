@@ -400,7 +400,11 @@ public class EventsPanel extends JPanel {
 			if (!canAct(done)) return;
 			long account = currentAccountHash;
 			apiService.confirmCheckIn(event.getId(), account,
-				response -> { done.accept(null); refreshIfSame(account); },
+				response -> {
+					event.setMyConfirmedAt(java.time.Instant.now().toString()); // shown until the refresh lands
+					done.accept(null);
+					refreshIfSame(account);
+				},
 				error -> done.accept(error.getMessage()));
 		}
 
