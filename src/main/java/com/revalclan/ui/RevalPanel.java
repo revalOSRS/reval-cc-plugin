@@ -104,6 +104,7 @@ public class RevalPanel extends PluginPanel {
 		contentPanel.add(achievementsPanel, "ACHIEVEMENTS");
 		contentPanel.add(competitionsPanel, "COMPETITIONS");
 		contentPanel.add(eventsPanel, "EVENTS");
+		eventsPanel.setOnCheckInDue(this::setCheckInDue);
 		contentPanel.add(diaryPanel, "DIARY");
 		JPanel header = createHeader();
 		JPanel navBar = createNavBar();
@@ -483,9 +484,18 @@ public class RevalPanel extends PluginPanel {
 		});
 	}
 
+	/** Dot on the Events tab while an event waits for this account's check-in. */
+	public void setCheckInDue(boolean due) {
+		SwingUtilities.invokeLater(() -> {
+			if (disposed) return;
+			((SeasonalTabButton) navTabs.get("EVENTS")).setDot(due && clanValidated);
+		});
+	}
+
 	public void onLoggedOut() {
 		SwingUtilities.invokeLater(() -> {
 			if (disposed) return;
+			((SeasonalTabButton) navTabs.get("EVENTS")).setDot(false);
 			if (adminRetry != null) { adminRetry.stop(); adminRetry = null; }
 			clanValidated = false;
 			memberTabsLoaded.clear();

@@ -18,6 +18,7 @@ import com.revalclan.api.notifications.NotificationsResponse;
 import com.revalclan.api.diaries.DiariesResponse;
 import com.revalclan.api.events.ActiveTeamsResponse;
 import com.revalclan.api.events.EventsResponse;
+import com.revalclan.api.events.CheckInDueResponse;
 import com.revalclan.api.events.RegistrationResponse;
 import com.revalclan.api.events.MySignUpsResponse;
 import com.revalclan.api.points.PointsResponse;
@@ -218,6 +219,18 @@ public class RevalApiService {
                                     Consumer<RegistrationResponse> onSuccess, Consumer<Exception> onError) {
         post(ApiEndpoints.eventRegister(eventId) + "/flag", gson.toJson(flagBody(accountHash, flag, note)),
             RegistrationResponse.class, onSuccess, onError);
+    }
+
+    /** Confirms during check-in that the account is still in; repeating it is harmless. */
+    public void confirmCheckIn(String eventId, long accountHash,
+                               Consumer<RegistrationResponse> onSuccess, Consumer<Exception> onError) {
+        post(ApiEndpoints.eventRegister(eventId) + "/confirm", "{\"accountHash\":\"" + accountHash + "\"}",
+            RegistrationResponse.class, onSuccess, onError);
+    }
+
+    /** Events whose check-in is open and still waits for this account (the login reminder). */
+    public void fetchCheckInDue(long accountHash, Consumer<CheckInDueResponse> onSuccess, Consumer<Exception> onError) {
+        get(ApiEndpoints.EVENTS + "/checkin-due?accountHash=" + accountHash, CheckInDueResponse.class, onSuccess, onError);
     }
 
     /** The account's own sign-ups (with flags) and requirement checks; the public list leaves both out. */

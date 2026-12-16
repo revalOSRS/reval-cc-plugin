@@ -3,6 +3,7 @@ package com.revalclan.ui.components;
 import com.revalclan.api.events.EventsResponse;
 import com.revalclan.ui.constants.UIConstants;
 import com.revalclan.util.Colors;
+import com.revalclan.util.DateTimeUtil;
 import com.revalclan.util.NumberFmt;
 import net.runelite.client.ui.FontManager;
 
@@ -33,6 +34,9 @@ public class SignUpSection extends JPanel {
 		void saveFlag(EventsResponse.EventSummary event, String flag, String note, Consumer<String> done);
 
 		void withdraw(EventsResponse.EventSummary event, Consumer<String> done);
+
+		/** Check-in: the player is still in. */
+		void confirm(EventsResponse.EventSummary event, Consumer<String> done);
 
 		/** Re-opens the buy-in pop-up (who to pay). */
 		void showBuyIn(EventsResponse.EventSummary event);
@@ -114,6 +118,7 @@ public class SignUpSection extends JPanel {
 				break;
 			default:
 				if (isSignedUp()) buildSignedUp();
+				else if ("cancelled".equalsIgnoreCase(status)) buildNotice("Sign-up withdrawn", "Still want in? Ask an admin.");
 				else if (status != null) buildNotice("Sign-up declined", "Think it's wrong? Ask an admin.");
 				else if (!event.isSignUpOpen()) buildNotice("Sign-ups are closed", "Teams are being drafted.");
 				else buildSignUpPrompt();
@@ -268,12 +273,15 @@ public class SignUpSection extends JPanel {
 	private void buildSignedUp() {
 		boolean hasBuyIn = event.getBuyInGp() != null && event.getBuyInGp() > 0;
 		boolean paid = "registered".equalsIgnoreCase(status); // an admin approves a sign-up once the buy-in arrives
+		// Check-in states need the account's own sign-up; the nickname fallback can't tell
+		EventsResponse.CheckIn checkIn = event.isMineLoaded() ? event.getCheckIn() : null;
+		boolean checkedIn = checkIn != null && event.getMyConfirmedAt() != null;
 		JPanel statusRow = Labels.row();
 		JPanel left = Labels.flow();
 		((FlowLayout) left.getLayout()).setHgap(0);
 		left.add(new ColorDot(UIConstants.ACCENT_GREEN, 7));
 		left.add(Box.createHorizontalStrut(6));
-		left.add(Labels.bold("Signed up", UIConstants.ACCENT_GREEN));
+		left.add(Labels.bold(checkedIn ? "Checked in" : "Signed up", UIConstants.ACCENT_GREEN));
 		statusRow.add(left, BorderLayout.WEST);
 		if (hasBuyIn && paid) {
 			// Paid: a quiet chip on the status line; nothing left to do
@@ -302,6 +310,15 @@ public class SignUpSection extends JPanel {
 			add(flagSummary(open));
 		}
 
+		if (open && checkIn != null && !checkedIn && checkIn.isOpen()) {
+			add(gap(10));
+			buildCheckIn(checkIn);
+			return; // check-in carries its own Withdraw
+		} else if (checkIn != null && !checkedIn && checkIn.isClosed()) {
+			add(gap(8));
+			add(Labels.wrapped("Check-in closed. Ask an admin if you're still in.", FontManager.getRunescapeSmallFont(), UIConstants.TEXT_MUTED, 160));
+		}
+
 		if (open) {
 			add(gap(10));
 			JButton withdraw = new OutlineButton("Withdraw", UIConstants.ERROR_COLOR);
@@ -313,6 +330,53 @@ public class SignUpSection extends JPanel {
 			add(gap(8));
 			add(Labels.wrapped("Sign-ups are closed: teams are being drafted.", FontManager.getRunescapeSmallFont(), UIConstants.TEXT_MUTED, 160));
 		}
+	}
+
+	/** Check-in: tag and time left, the deadline, how many are in, then Withdraw / I'm in. */
+	private void buildCheckIn(EventsResponse.CheckIn checkIn) {
+		boolean lastCall = checkIn.isLastCall();
+		JPanel head = Labels.row();
+		head.add(pill(lastCall ? "LAST CALL" : "CHECK-IN", lastCall ? UIConstants.ERROR_COLOR : UIConstants.ACCENT_GOLD), BorderLayout.WEST);
+		head.add(Labels.small(checkIn.getTimeLeft() + " left", lastCall ? UIConstants.ERROR_COLOR : UIConstants.TEXT_SECONDARY), BorderLayout.EAST);
+		head.setMaximumSize(new Dimension(Integer.MAX_VALUE, head.getPreferredSize().height));
+		add(head);
+		add(gap(6));
+		add(Labels.small("Confirm by " + DateTimeUtil.formatDayTime(checkIn.getClosesAt()), UIConstants.TEXT_SECONDARY));
+
+		int total = event.getSignUpCount();
+		if (total > 0) {
+			add(gap(8));
+			JPanel progress = Labels.row();
+			((BorderLayout) progress.getLayout()).setHgap(8);
+			JPanel barCell = new JPanel(new GridBagLayout()); // centres the bar on the count
+			barCell.setOpaque(false);
+			GridBagConstraints fill = new GridBagConstraints();
+			fill.fill = GridBagConstraints.HORIZONTAL;
+			fill.weightx = 1;
+			int in = Math.min(checkIn.getConfirmed(), total);
+			barCell.add(new ProgressBar(in * 100 / total, UIConstants.ACCENT_GREEN), fill);
+			progress.add(barCell, BorderLayout.CENTER);
+			progress.add(Labels.small(in + " / " + total + " in", UIConstants.TEXT_MUTED), BorderLayout.EAST);
+			progress.setMaximumSize(new Dimension(Integer.MAX_VALUE, progress.getPreferredSize().height));
+			add(progress);
+		}
+
+		add(gap(10));
+		JPanel buttons = new JPanel(new GridLayout(1, 2, 6, 0));
+		buttons.setOpaque(false);
+		buttons.setAlignmentX(Component.LEFT_ALIGNMENT);
+		buttons.setMaximumSize(new Dimension(Integer.MAX_VALUE, 28));
+		JButton withdraw = new OutlineButton("Withdraw", UIConstants.ERROR_COLOR);
+		withdraw.addActionListener(e -> switchTo(Mode.CONFIRM_WITHDRAW));
+		JButton in = new AccentButton("I'm in", UIConstants.ACCENT_GREEN);
+		in.setForeground(new Color(15, 30, 10)); // white is unreadable on the light green
+		in.addActionListener(e -> {
+			busy("Checking in...");
+			actions.confirm(event, this::finish);
+		});
+		buttons.add(withdraw);
+		buttons.add(in);
+		add(buttons);
 	}
 
 	/** The player's own flag + note, with Edit; or an invite to add one. */

@@ -24,6 +24,8 @@ public class MySignUpsResponse extends ApiResponse {
         private String status;
         private String flag;
         private String note;
+        /** ISO time the account confirmed during check-in; null when it has not. */
+        private String confirmedAt;
     }
 
     /** Checks for an open event the account has not signed up for, in the event's requirement order. */
