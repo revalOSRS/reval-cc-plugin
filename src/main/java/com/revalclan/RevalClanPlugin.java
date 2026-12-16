@@ -349,6 +349,7 @@ public class RevalClanPlugin extends Plugin {
 
 			case HOPPING:
 				levelNotifier.reset();
+				petNotifier.onHop();
 				// Each session is one world: close this segment now, the next LOGGED_IN opens the next
 				if (wasLoggedIn) sessionTracker.cutForHop();
 				break;

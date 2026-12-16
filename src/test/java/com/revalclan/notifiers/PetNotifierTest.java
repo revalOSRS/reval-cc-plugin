@@ -456,4 +456,51 @@ public class PetNotifierTest {
 		pets.onChatMessage(FOLLOW);
 		assertNull(only().get("source"));
 	}
+
+	@Test public void aSecondPetBeforeTheWindowClosesSendsTheFirstWithoutAnInferredSource() {
+		pets.onChatMessage(FOLLOW);
+		npcLoot("Chaos Elemental");
+		ticks(1);
+		pets.onChatMessage(BACKPACK);
+		ticks(1);
+		npcLoot("Zulrah");
+		ticks(PetNotifier.MAX_TICKS_WAIT + 2);
+		assertEquals(2, sent.size());
+		assertNull("first went out with its window still open", sent.get(0).get("source"));
+		// The second keeps the earlier loot in its window, so two NPCs: no source rather than a wrong one.
+		assertNull(sent.get(1).get("source"));
+	}
+
+	@Test public void aHopForgetsLootAndBlocksInferenceForTheDropInFlight() {
+		npcLoot("Chaos Elemental");
+		pets.onHop();
+		pets.onChatMessage(FOLLOW);
+		assertNull(only().get("source"));
+
+		sent.clear();
+		pets.onChatMessage(FOLLOW);
+		pets.onHop();
+		npcLoot("Chaos Fanatic");
+		assertNull(only().get("source"));
+	}
+
+	@Test public void aBroadcastForAnotherPetDoesNotKeepEarlyEvidenceAlive() {
+		pets.onClanNotification("Alice feels something weird sneaking into backpack: Pet snakeling at 38 killcount from Zulrah.");
+		ticks(PetNotifier.LOOKBACK_TICKS);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
+		ticks(1);
+		pets.onChatMessage(FOLLOW);
+		Map<String, Object> pet = only();
+		assertNull(pet.get("petName"));
+		assertNull(pet.get("source"));
+	}
+
+	@Test public void conflictingLootAtExactlyPlusTwoStillCancelsTheSource() {
+		npcLoot("Chaos Elemental");
+		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
+		ticks(PetNotifier.SOURCE_TICKS);
+		npcLoot("Chaos Fanatic");
+		assertNull(only().get("source"));
+	}
 }

@@ -108,6 +108,8 @@ public class PetNotifier extends BaseNotifier {
 	private final Deque<Loot> recentLoot = new ArrayDeque<>();
 	/** Client tick of the pending drop's personal message. */
 	private int dropTick;
+	/** The pending drop straddles a world hop: loot after it is from another world, so infer nothing. */
+	private boolean hoppedSinceDrop;
 	/** The broadcast's "from X" for the pending drop, or before one. */
 	private String broadcastSource;
 	private String earlySource;
@@ -219,8 +221,21 @@ public class PetNotifier extends BaseNotifier {
 		if (settled || ticksWaited > MAX_TICKS_WAIT) flush();
 	}
 
+	/** Logout: forget the pending drop and every bit of evidence. */
 	@Override
 	public void reset() {
+		clearPending();
+		recentLoot.clear();
+	}
+
+	/** World hop: loot from the old world is no one's source on the new one. */
+	public void onHop() {
+		recentLoot.clear();
+		if (gameMessage != null) hoppedSinceDrop = true;
+	}
+
+	/** The pending drop is done. Recent loot stays: the next pet may share the kill window. */
+	private void clearPending() {
 		gameMessage = null;
 		wouldHave = false;
 		ticksWaited = 0;
@@ -231,7 +246,7 @@ public class PetNotifier extends BaseNotifier {
 		pendingData = null;
 		popupStarted = false;
 		broadcastSource = null;
-		recentLoot.clear();
+		hoppedSinceDrop = false;
 		clearEarly();
 	}
 
@@ -265,8 +280,8 @@ public class PetNotifier extends BaseNotifier {
 				earlyNewLog |= fromNewLogEntry;
 				if (milestone != null) earlyMilestone = milestone;
 				if (source != null) earlySource = source;
+				earlyAge = 0;
 			}
-			earlyAge = 0;
 			return;
 		}
 		if (petName == null) petName = name;
@@ -287,7 +302,7 @@ public class PetNotifier extends BaseNotifier {
 
 	private void flush() {
 		if (gameMessage != null && isEnabled()) handleNotify();
-		reset();
+		clearPending();
 	}
 
 	private void handleNotify() {
@@ -307,6 +322,8 @@ public class PetNotifier extends BaseNotifier {
 	/** The broadcast's "from X", else the only NPC whose loot landed within the window; null when unsure. */
 	private String petSource() {
 		if (broadcastSource != null) return broadcastSource;
+		// Sent early (a second pet, a timeout edge) or across a hop: the kill window isn't trustworthy.
+		if (hoppedSinceDrop || client.getTickCount() - dropTick <= SOURCE_TICKS) return null;
 		String found = null;
 		Set<String> seen = new HashSet<>();
 		for (Loot loot : recentLoot) {
