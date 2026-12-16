@@ -380,10 +380,10 @@ public class PetNotifierTest {
 	}
 
 	@Test public void lootTrackerNpcLootCountsButOtherLootDoesNot() {
-		pets.onLootReceived(new LootReceived("Araxxor", 0, LootRecordType.NPC, Collections.emptyList(), 1, null));
+		pets.onLootReceived(new LootReceived("Phosani's Nightmare", 0, LootRecordType.NPC, Collections.emptyList(), 1, null));
 		pets.onChatMessage(FOLLOW);
-		pets.onClanNotification("Alice has a funny feeling like being followed: Nid at 300 kills.");
-		assertEquals("Araxxor", only().get("source"));
+		pets.onClanNotification("Alice has a funny feeling like being followed: Little nightmare at 300 kills.");
+		assertEquals("Phosani's Nightmare", only().get("source"));
 
 		sent.clear();
 		ticks(PetNotifier.SOURCE_TICKS + 1);
@@ -563,6 +563,13 @@ public class PetNotifierTest {
 		npcLoot("Goblin");
 		pets.onChatMessage(FOLLOW);
 		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
+		assertNull(only().get("source"));
+	}
+
+	@Test public void aSingleBossPetGetsNoInferredSource() {
+		npcLoot("Zulrah");
+		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet snakeling at 38 killcount.");
 		assertNull(only().get("source"));
 	}
 
