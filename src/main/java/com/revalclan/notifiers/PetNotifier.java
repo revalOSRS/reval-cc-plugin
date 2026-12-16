@@ -395,28 +395,66 @@ public class PetNotifier extends BaseNotifier {
 	}
 
 
-	/** Pets without an NPC source to infer (lower case); boss pets are in {@link #PET_NPCS}. */
-	private static final Set<String> OTHER_PETS = Set.of(
-		// Raid, minigame and other boss pets
+	/**
+	 * Set of all known pet names (case-insensitive matching)
+	 */
+	private static final Set<String> PET_NAMES = Set.of(
+		// Boss pets
+		"abyssal orphan",
 		"aggy",
+		"baby mole",
+		"baron",
 		"beef",
 		"bran",
+		"butch",
+		"callisto cub",
 		"dom",
 		"gull",
+		"hellpuppy",
 		"huberte",
+		"ikkle hydra",
 		"jal-nib-rek",
+		"kalphite princess",
 		"lil' zik",
+		"lil'viathan",
+		"little nightmare",
 		"maggot marquess",
+		"moxi",
 		"mr mcgroot",
+		"muphin",
+		"nexling",
+		"nid",
 		"noon",
 		"olmlet",
 		"orion",
+		"pet chaos elemental",
+		"pet dagannoth prime",
+		"pet dagannoth rex",
+		"pet dagannoth supreme",
+		"pet dark core",
+		"pet general graardor",
+		"pet k'ril tsutsaroth",
+		"pet kraken",
+		"pet kree'arra",
+		"pet smoke devil",
+		"pet snakeling",
+		"pet zilyana",
 		"phoenix",
+		"prince black dragon",
+		"scorpia's offspring",
+		"scurry",
+		"skotos",
 		"smolcano",
 		"smol heredit",
+		"sraracha",
 		"tiny tempor",
 		"tumeken's guardian",
 		"tzrek-jad",
+		"venenatis spiderling",
+		"vet'ion jr.",
+		"vorki",
+		"wisp",
+		"yami",
 		"youngllef",
 		// Skill pets
 		"baby chinchompa",
@@ -438,44 +476,16 @@ public class PetNotifier extends BaseNotifier {
 		"quetzin"
 	);
 
-	/** Boss pets and the NPCs whose kill can drop them (lower case). */
-	static final Map<String, Set<String>> PET_NPCS = Map.ofEntries(
-		Map.entry("abyssal orphan", Set.of("abyssal sire")),
-		Map.entry("baby mole", Set.of("giant mole")),
-		Map.entry("callisto cub", Set.of("callisto", "artio")),
-		Map.entry("hellpuppy", Set.of("cerberus")),
-		Map.entry("kalphite princess", Set.of("kalphite queen")),
-		Map.entry("pet chaos elemental", Set.of("chaos elemental", "chaos fanatic")),
-		Map.entry("pet dagannoth prime", Set.of("dagannoth prime")),
-		Map.entry("pet dagannoth rex", Set.of("dagannoth rex")),
-		Map.entry("pet dagannoth supreme", Set.of("dagannoth supreme")),
-		Map.entry("pet dark core", Set.of("corporeal beast")),
-		Map.entry("pet general graardor", Set.of("general graardor")),
-		Map.entry("pet k'ril tsutsaroth", Set.of("k'ril tsutsaroth")),
-		Map.entry("pet kraken", Set.of("kraken")),
-		Map.entry("pet kree'arra", Set.of("kree'arra")),
-		Map.entry("pet smoke devil", Set.of("thermonuclear smoke devil")),
-		Map.entry("pet snakeling", Set.of("zulrah")),
-		Map.entry("pet zilyana", Set.of("commander zilyana")),
-		Map.entry("prince black dragon", Set.of("king black dragon")),
-		Map.entry("scorpia's offspring", Set.of("scorpia")),
-		Map.entry("venenatis spiderling", Set.of("venenatis", "spindel")),
-		Map.entry("vet'ion jr.", Set.of("vet'ion", "calvar'ion")),
-		Map.entry("vorki", Set.of("vorkath")),
-		Map.entry("ikkle hydra", Set.of("alchemical hydra")),
-		Map.entry("sraracha", Set.of("sarachnis")),
-		Map.entry("nexling", Set.of("nex")),
-		Map.entry("muphin", Set.of("phantom muspah")),
-		Map.entry("scurry", Set.of("scurrius")),
-		Map.entry("nid", Set.of("araxxor")),
-		Map.entry("baron", Set.of("duke sucellus")),
-		Map.entry("butch", Set.of("vardorvis")),
-		Map.entry("lil'viathan", Set.of("the leviathan")),
-		Map.entry("wisp", Set.of("the whisperer")),
-		Map.entry("skotos", Set.of("skotizo")),
-		Map.entry("moxi", Set.of("amoxliatl")),
-		Map.entry("little nightmare", Set.of("the nightmare", "phosani's nightmare")),
-		Map.entry("yami", Set.of("yama"))
+	/**
+	 * The only pets two different bosses can drop (lower case). Every other pet's boss is
+	 * implied by its name, so it never gets an inferred source.
+	 */
+	static final Map<String, Set<String>> PET_NPCS = Map.of(
+		"pet chaos elemental", Set.of("chaos elemental", "chaos fanatic"),
+		"callisto cub", Set.of("callisto", "artio"),
+		"vet'ion jr.", Set.of("vet'ion", "calvar'ion"),
+		"venenatis spiderling", Set.of("venenatis", "spindel"),
+		"little nightmare", Set.of("the nightmare", "phosani's nightmare")
 	);
 
 	/**
@@ -485,10 +495,7 @@ public class PetNotifier extends BaseNotifier {
 		if (itemName == null || itemName.isEmpty()) return false;
 		String normalized = itemName.toLowerCase(Locale.ROOT).trim();
 		// Direct match, or "pet " followed by a known name
-		return isPetName(normalized) || (normalized.startsWith("pet ") && isPetName(normalized.substring(4).trim()));
-	}
-
-	private static boolean isPetName(String name) {
-		return PET_NPCS.containsKey(name) || OTHER_PETS.contains(name);
+		return PET_NAMES.contains(normalized)
+			|| (normalized.startsWith("pet ") && PET_NAMES.contains(normalized.substring(4).trim()));
 	}
 }
