@@ -11,7 +11,10 @@ import net.runelite.http.api.loottracker.LootRecordType;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -30,7 +33,9 @@ import java.util.regex.Pattern;
  * from the next collection log sync or an admin.
  * <p>
  * The source is the NPC the pet came from: the broadcast's "from X" when it has one,
- * else the NPC whose loot arrived on (or right next to) the pet's tick.
+ * else the one NPC whose loot arrived within {@link #SOURCE_TICKS} of the pet's tick.
+ * Two different NPCs in that window (a cannon, a multi) send no source: a wrong
+ * source would reject a real pet, a missing one only leaves it unchecked.
  */
 @Slf4j
 @Singleton
@@ -99,11 +104,9 @@ public class PetNotifier extends BaseNotifier {
 
 	private boolean popupStarted;
 
-	// Ticks seen by onGameTick, and the latest NPC loot (any source of loot, not only watched drops).
-	private int tick;
-	private String lootSource;
-	private int lootTick;
-	/** Tick of the pending drop's personal message. */
+	/** Recent NPC loot (any loot, not only watched drops), oldest first. */
+	private final Deque<Loot> recentLoot = new ArrayDeque<>();
+	/** Client tick of the pending drop's personal message. */
 	private int dropTick;
 	/** The broadcast's "from X" for the pending drop, or before one. */
 	private String broadcastSource;
@@ -155,11 +158,7 @@ public class PetNotifier extends BaseNotifier {
 		if (!isLocalPlayer(clan.group("user"))) return;
 		String source = parseSource(clan.group("milestone"));
 		if (source == null) source = parseSource(clan.group("pet"));
-		if (source != null) {
-			if (gameMessage == null) earlySource = source;
-			else broadcastSource = source;
-		}
-		offer(broadcastPetName(clan.group("pet")), false, parseMilestone(clan.group("milestone")));
+		offer(broadcastPetName(clan.group("pet")), false, parseMilestone(clan.group("milestone")), source);
 	}
 
 	/** Collection log popup: NOTIFICATION_START then NOTIFICATION_DELAY, titled "Collection log". */
@@ -177,7 +176,7 @@ public class PetNotifier extends BaseNotifier {
 		}
 	}
 
-	/** NPC kills: the latest one is the likely source of a pet on the same tick. */
+	/** NPC kills: a pet drops on the tick of the kill that gave it. */
 	@Subscribe
 	public void onNpcLootReceived(NpcLootReceived event) {
 		recordLoot(event.getNpc().getName());
@@ -191,12 +190,13 @@ public class PetNotifier extends BaseNotifier {
 
 	private void recordLoot(String name) {
 		if (name == null || name.isEmpty()) return;
-		lootSource = name;
-		lootTick = tick;
+		int now = client.getTickCount();
+		recentLoot.addLast(new Loot(name, now));
+		// Older than any window a pending or upcoming drop could still look at.
+		while (!recentLoot.isEmpty() && now - recentLoot.peekFirst().tick > SOURCE_TICKS + MAX_TICKS_WAIT) recentLoot.removeFirst();
 	}
 
 	public void onGameTick() {
-		tick++;
 		if (gameMessage == null) {
 			if (earlyName != null || earlyMilestone != null) {
 				if (++earlyAge > LOOKBACK_TICKS) clearEarly();
@@ -213,7 +213,9 @@ public class PetNotifier extends BaseNotifier {
 
 		if (petName != null) ticksNamed++;
 
-		boolean settled = petName != null && (killCount != null || ticksNamed >= MILESTONE_WAIT);
+		// Without the broadcast's "from X", wait out the loot window: the kill can land a tick or two late.
+		boolean sourceKnown = broadcastSource != null || client.getTickCount() - dropTick > SOURCE_TICKS;
+		boolean settled = petName != null && (killCount != null || ticksNamed >= MILESTONE_WAIT) && sourceKnown;
 		if (settled || ticksWaited > MAX_TICKS_WAIT) flush();
 	}
 
@@ -229,12 +231,13 @@ public class PetNotifier extends BaseNotifier {
 		pendingData = null;
 		popupStarted = false;
 		broadcastSource = null;
+		recentLoot.clear();
 		clearEarly();
 	}
 
 	private void startDrop(String message) {
 		gameMessage = message;
-		dropTick = tick;
+		dropTick = client.getTickCount();
 		broadcastSource = earlySource;
 		wouldHave = message.toLowerCase(Locale.ROOT).contains("would have been");
 		ticksWaited = 0;
@@ -251,14 +254,18 @@ public class PetNotifier extends BaseNotifier {
 	private void offerItemName(String item, boolean fromNewLogEntry) {
 		String name = item.trim();
 		if (name.endsWith(".") && !isPetItem(name)) name = name.substring(0, name.length() - 1).trim();
-		if (isPetItem(name)) offer(name, fromNewLogEntry, null);
+		if (isPetItem(name)) offer(name, fromNewLogEntry, null, null);
 	}
 
-	private void offer(String name, boolean fromNewLogEntry, String milestone) {
+	/** Evidence for a drop; the count and source only stick to the pet they name. */
+	private void offer(String name, boolean fromNewLogEntry, String milestone, String source) {
 		if (gameMessage == null) {
 			if (earlyName == null) earlyName = name;
-			earlyNewLog |= fromNewLogEntry && name.equalsIgnoreCase(earlyName);
-			if (milestone != null) earlyMilestone = milestone;
+			if (name.equalsIgnoreCase(earlyName)) {
+				earlyNewLog |= fromNewLogEntry;
+				if (milestone != null) earlyMilestone = milestone;
+				if (source != null) earlySource = source;
+			}
 			earlyAge = 0;
 			return;
 		}
@@ -266,6 +273,7 @@ public class PetNotifier extends BaseNotifier {
 		if (name.equalsIgnoreCase(petName)) {
 			newLogEntry |= fromNewLogEntry;
 			if (milestone != null) killCount = milestone;
+			if (source != null) broadcastSource = source;
 		}
 	}
 
@@ -296,11 +304,26 @@ public class PetNotifier extends BaseNotifier {
 		sendNotification(petData);
 	}
 
-	/** The broadcast's "from X", else the NPC whose loot landed within a couple of ticks of the drop. */
+	/** The broadcast's "from X", else the only NPC whose loot landed within the window; null when unsure. */
 	private String petSource() {
 		if (broadcastSource != null) return broadcastSource;
-		if (lootSource != null && Math.abs(lootTick - dropTick) <= SOURCE_TICKS) return lootSource;
-		return null;
+		String found = null;
+		Set<String> seen = new HashSet<>();
+		for (Loot loot : recentLoot) {
+			if (Math.abs(loot.tick - dropTick) > SOURCE_TICKS) continue;
+			if (seen.add(loot.name.toLowerCase(Locale.ROOT))) found = loot.name;
+		}
+		return seen.size() == 1 ? found : null;
+	}
+
+	private static final class Loot {
+		final String name;
+		final int tick;
+
+		Loot(String name, int tick) {
+			this.name = name;
+			this.tick = tick;
+		}
 	}
 
 	/** "38 killcount from Zulrah." → "Zulrah"; null when there is no "from". */

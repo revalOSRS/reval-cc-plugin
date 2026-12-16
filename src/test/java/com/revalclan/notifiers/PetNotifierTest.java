@@ -46,6 +46,7 @@ public class PetNotifierTest {
 	@Mock private Player localPlayer;
 	@InjectMocks private PetNotifier pets;
 	private int dropCounter;
+	private int clientTick = 1000;
 	private final List<Map<String, Object>> sent = new ArrayList<>();
 
 	@Before public void setUp() {
@@ -58,6 +59,7 @@ public class PetNotifierTest {
 		when(membership.isMember()).thenReturn(true);
 		when(client.getWorldType()).thenReturn(EnumSet.noneOf(WorldType.class));
 		when(client.getLocalPlayer()).thenReturn(localPlayer);
+		when(client.getTickCount()).thenAnswer(invocation -> clientTick);
 		when(localPlayer.getName()).thenReturn("Alice");
 		when(localPlayer.getWorldLocation()).thenReturn(new WorldPoint(0, 0, 0));
 		when(webhooks.sendDataAsync(anyMap())).thenAnswer(invocation -> {
@@ -67,7 +69,10 @@ public class PetNotifierTest {
 	}
 
 	private void ticks(int count) {
-		for (int i = 0; i < count; i++) pets.onGameTick();
+		for (int i = 0; i < count; i++) {
+			clientTick++;
+			pets.onGameTick();
+		}
 	}
 
 	/** Run long enough for any pending drop to go out. */
@@ -353,7 +358,7 @@ public class PetNotifierTest {
 
 	@Test public void lootThatLandsATickAfterTheMessageStillCounts() {
 		pets.onChatMessage(FOLLOW);
-		pets.onGameTick();
+		ticks(1);
 		npcLoot("Chaos Fanatic");
 		assertEquals("Chaos Fanatic", only().get("source"));
 	}
@@ -390,5 +395,65 @@ public class PetNotifierTest {
 		assertEquals("Maggot King", PetNotifier.parseSource("35 kills from Maggot King"));
 		assertNull(PetNotifier.parseSource("4,001 kills."));
 		assertNull(PetNotifier.parseSource(null));
+	}
+
+	@Test public void aCountedBroadcastStillWaitsForLateLoot() {
+		// The broadcast names the pet and its count on the drop tick but no "from X".
+		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
+		ticks(1);
+		assertTrue("held for the loot window", sent.isEmpty());
+		npcLoot("Chaos Fanatic");
+		assertEquals("Chaos Fanatic", only().get("source"));
+	}
+
+	@Test public void twoDifferentKillsInTheWindowSendNoSource() {
+		npcLoot("Chaos Elemental");
+		npcLoot("Skeleton");
+		pets.onChatMessage(FOLLOW);
+		assertNull(only().get("source"));
+	}
+
+	@Test public void theSameNpcTwiceIsStillOneSource() {
+		npcLoot("Chaos Elemental");
+		pets.onLootReceived(new LootReceived("Chaos Elemental", 0, LootRecordType.NPC, Collections.emptyList(), 1, null));
+		pets.onChatMessage(FOLLOW);
+		assertEquals("Chaos Elemental", only().get("source"));
+	}
+
+	@Test public void theWindowIsTwoTicksEitherSide() {
+		npcLoot("Chaos Elemental");
+		ticks(PetNotifier.SOURCE_TICKS);
+		pets.onChatMessage(FOLLOW);
+		assertEquals("Chaos Elemental", only().get("source"));
+
+		sent.clear();
+		pets.onChatMessage(FOLLOW);
+		ticks(PetNotifier.SOURCE_TICKS + 1);
+		npcLoot("Chaos Elemental");
+		assertNull(only().get("source"));
+	}
+
+	@Test public void aBroadcastForAnotherPetDoesNotLendItsSource() {
+		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
+		pets.onClanNotification("Alice feels something weird sneaking into backpack: Pet snakeling at 38 killcount from Zulrah.");
+		Map<String, Object> pet = only();
+		assertEquals("Pet chaos elemental", pet.get("petName"));
+		assertNull(pet.get("source"));
+	}
+
+	@Test public void anEarlyBroadcastSourceExpires() {
+		pets.onClanNotification("Alice feels something weird sneaking into backpack: Pet snakeling at 38 killcount from Zulrah.");
+		ticks(PetNotifier.LOOKBACK_TICKS + 1);
+		pets.onChatMessage(BACKPACK);
+		assertNull(only().get("source"));
+	}
+
+	@Test public void resetForgetsRecentLoot() {
+		npcLoot("Chaos Elemental");
+		pets.reset();
+		pets.onChatMessage(FOLLOW);
+		assertNull(only().get("source"));
 	}
 }
