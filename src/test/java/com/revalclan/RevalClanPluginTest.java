@@ -7,6 +7,7 @@ import com.revalclan.notifiers.DetailedKillNotifier;
 import com.revalclan.notifiers.DiaryNotifier;
 import com.revalclan.notifiers.LevelNotifier;
 import com.revalclan.notifiers.LootNotifier;
+import com.revalclan.notifiers.PetNotifier;
 import com.revalclan.util.ClanMembership;
 import com.revalclan.util.RaidPartyTracker;
 import net.runelite.api.GameState;
@@ -31,6 +32,7 @@ public class RevalClanPluginTest {
 	@Mock private RaidPartyTracker raidPartyTracker;
 	@Mock private KillTracker killTracker;
 	@Mock private LootNotifier lootNotifier;
+	@Mock private PetNotifier petNotifier;
 	@Mock private DeathNotifier deathNotifier;
 	@Mock private DetailedKillNotifier detailedKillNotifier;
 	@Mock private ClanMembership clanMembership;
@@ -57,6 +59,7 @@ public class RevalClanPluginTest {
 		event.setGameState(GameState.HOPPING);
 		plugin.onGameStateChanged(event);
 		verify(levelNotifier).reset();
+		verify(petNotifier).onHop();
 	}
 
 	@Test public void archivePracticeKillsCountNowhereWhileOrdinaryKillsCountEverywhere() {
