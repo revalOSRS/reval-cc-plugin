@@ -395,66 +395,28 @@ public class PetNotifier extends BaseNotifier {
 	}
 
 
-	/**
-	 * Set of all known pet names (case-insensitive matching)
-	 */
-	private static final Set<String> PET_NAMES = Set.of(
-		// Boss pets
-		"abyssal orphan",
+	/** Pets without an NPC source to infer (lower case); boss pets are in {@link #PET_NPCS}. */
+	private static final Set<String> OTHER_PETS = Set.of(
+		// Raid, minigame and other boss pets
 		"aggy",
-		"baby mole",
-		"baron",
 		"beef",
 		"bran",
-		"butch",
-		"callisto cub",
 		"dom",
 		"gull",
-		"hellpuppy",
 		"huberte",
-		"ikkle hydra",
 		"jal-nib-rek",
-		"kalphite princess",
 		"lil' zik",
-		"lil'viathan",
-		"little nightmare",
 		"maggot marquess",
-		"moxi",
 		"mr mcgroot",
-		"muphin",
-		"nexling",
-		"nid",
 		"noon",
 		"olmlet",
 		"orion",
-		"pet chaos elemental",
-		"pet dagannoth prime",
-		"pet dagannoth rex",
-		"pet dagannoth supreme",
-		"pet dark core",
-		"pet general graardor",
-		"pet k'ril tsutsaroth",
-		"pet kraken",
-		"pet kree'arra",
-		"pet smoke devil",
-		"pet snakeling",
-		"pet zilyana",
 		"phoenix",
-		"prince black dragon",
-		"scorpia's offspring",
-		"scurry",
-		"skotos",
 		"smolcano",
 		"smol heredit",
-		"sraracha",
 		"tiny tempor",
 		"tumeken's guardian",
 		"tzrek-jad",
-		"venenatis spiderling",
-		"vet'ion jr.",
-		"vorki",
-		"wisp",
-		"yami",
 		"youngllef",
 		// Skill pets
 		"baby chinchompa",
@@ -476,10 +438,7 @@ public class PetNotifier extends BaseNotifier {
 		"quetzin"
 	);
 
-	/**
-	 * NPCs whose kill can drop each boss pet (lower case). A pet missing here never gets
-	 * an inferred source: skilling, minigame and raid pets, and any boss not listed.
-	 */
+	/** Boss pets and the NPCs whose kill can drop them (lower case). */
 	static final Map<String, Set<String>> PET_NPCS = Map.ofEntries(
 		Map.entry("abyssal orphan", Set.of("abyssal sire")),
 		Map.entry("baby mole", Set.of("giant mole")),
@@ -526,7 +485,10 @@ public class PetNotifier extends BaseNotifier {
 		if (itemName == null || itemName.isEmpty()) return false;
 		String normalized = itemName.toLowerCase(Locale.ROOT).trim();
 		// Direct match, or "pet " followed by a known name
-		return PET_NAMES.contains(normalized)
-			|| (normalized.startsWith("pet ") && PET_NAMES.contains(normalized.substring(4).trim()));
+		return isPetName(normalized) || (normalized.startsWith("pet ") && isPetName(normalized.substring(4).trim()));
+	}
+
+	private static boolean isPetName(String name) {
+		return PET_NPCS.containsKey(name) || OTHER_PETS.contains(name);
 	}
 }
