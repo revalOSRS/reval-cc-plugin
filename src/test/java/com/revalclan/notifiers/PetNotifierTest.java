@@ -387,7 +387,7 @@ public class PetNotifierTest {
 
 		sent.clear();
 		ticks(PetNotifier.SOURCE_TICKS + 1);
-		pets.onLootReceived(new LootReceived("Supply crate", 0, LootRecordType.EVENT, Collections.emptyList(), 1, null));
+		pets.onLootReceived(new LootReceived("Chaos Elemental", 0, LootRecordType.EVENT, Collections.emptyList(), 1, null));
 		pets.onChatMessage(FOLLOW);
 		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 120 kills.");
 		assertNull(only().get("source"));
@@ -600,5 +600,19 @@ public class PetNotifierTest {
 		assertNull(sent.get(0).get("source"));
 		assertTrue(String.valueOf(sent.get(1).get("killCount")).contains("43"));
 		assertEquals("Chaos Elemental", sent.get(1).get("source"));
+	}
+
+	@Test public void earlyEvidenceExpiresWhileAnotherDropIsPending() {
+		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 42 kills.");
+		ticks(1);
+		pets.onClanNotification("Alice feels something weird sneaking into backpack: Pet snakeling at 10 killcount from Zulrah.");
+		ticks(PetNotifier.LOOKBACK_TICKS + 1);
+		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Baby mole at 300 kills from Giant Mole.");
+		ticks(PetNotifier.MAX_TICKS_WAIT + 2);
+		assertEquals(2, sent.size());
+		assertEquals("Baby mole", sent.get(1).get("petName"));
+		assertEquals("Giant Mole", sent.get(1).get("source"));
 	}
 }

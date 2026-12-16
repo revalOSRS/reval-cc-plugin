@@ -199,12 +199,11 @@ public class PetNotifier extends BaseNotifier {
 	}
 
 	public void onGameTick() {
-		if (gameMessage == null) {
-			if (earlyName != null || earlyMilestone != null) {
-				if (++earlyAge > LOOKBACK_TICKS) clearEarly();
-			}
-			return;
+		// Early evidence ages even while another drop is pending.
+		if (earlyName != null || earlyMilestone != null) {
+			if (++earlyAge > LOOKBACK_TICKS) clearEarly();
 		}
+		if (gameMessage == null) return;
 
 		// First tick after the personal message: the drop tick's varp and XP updates are applied
 		if (pendingData == null) {
