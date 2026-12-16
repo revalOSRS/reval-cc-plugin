@@ -1,6 +1,8 @@
 package com.revalclan.notifiers;
 
 import com.revalclan.session.SessionTracker;
+import com.revalclan.collectionlog.CollectionLogManager;
+import com.revalclan.collectionlog.GreenlogCounterSnapshot;
 import com.revalclan.util.RaidParty;
 import net.runelite.api.Item;
 import net.runelite.api.ItemComposition;
@@ -31,6 +33,8 @@ import java.util.regex.Pattern;
 public class LootNotifier extends BaseNotifier {
 	@Inject
 	private SessionTracker sessionTracker;
+	@Inject private CollectionLogManager collectionLogManager;
+	@Inject private GreenlogCounterSnapshot greenlogCounterSnapshot;
 
 	private static final Pattern COLLECTION_LOG_PATTERN = Pattern.compile(
 		"New item added to your collection log: (?<item>.+)",
@@ -631,6 +635,16 @@ public class LootNotifier extends BaseNotifier {
 							}
 						}
 
+						try {
+							Set<Integer> clogIds = new HashSet<>();
+							for (Map<String, Object> item : cleanItems) {
+								int id = ((Number) item.get("id")).intValue();
+								if (collectionLogManager.getAllCollectionLogItems().contains(id)) clogIds.add(id);
+							}
+							if (!clogIds.isEmpty()) pending.lootData.put("greenlogCounters", greenlogCounterSnapshot.capture(clogIds));
+						} catch (RuntimeException ignored) {
+							// Optional counters must never prevent the loot event.
+						}
 						sendNotification(pending.lootData);
 					} catch (Exception ignored) {
 						// Never let one payload break the tick dispatch for
@@ -698,7 +712,7 @@ public class LootNotifier extends BaseNotifier {
 			// Skip blacklisted items
 			if (blacklistItemIds.contains(itemId)) continue;
 
-			int gePrice = itemManager.getItemPrice(itemId);
+			long gePrice = itemManager.getItemPrice(itemId);
 			int haValue = itemManager.getItemComposition(itemId).getPrice();
 			boolean isTradeable = itemManager.getItemComposition(itemId).isTradeable();
 			String itemName = itemManager.getItemComposition(itemId).getName();

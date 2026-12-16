@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- THROWAWAY UI PROTOTYPE: Five Halloween skins for the existing Swing sidepanel.
+     ?variant=A..E selects a concept; ?variant=all compares all five.
+     No real account data, API requests, or changes to the running plugin. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reval · Halloween sidepanel concepts</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="prototype.js" defer></script>
+</head>
+<body>
+  <header class="presentation-header">
+    <a class="brand" href="?variant=all"><img src="assets/reval.png" width="30" height="30" alt="Reval crest"><span>REVAL<span class="brand-divider">/</span><span class="brand-muted">SEASONAL EXPLORATIONS</span></span></a>
+    <span class="prototype-label"><i></i> DESIGN PROTOTYPE · OCTOBER 2026</span>
+  </header>
+  <main>
+    <section class="intro">
+      <div class="eyebrow">SOMETHING WICKED THIS WAY COMES</div>
+      <div class="intro-line"><h1>Five ways to haunt your sidepanel.</h1><a id="view-toggle" class="view-toggle" href="?variant=A">Explore one at a time <span>↗</span></a></div>
+      <p>The familiar Reval plugin, dressed for Halloween. Five distinct directions, from a quiet autumn glow to a full spellbook.</p>
+      <div class="context-line"><span>225 px panel width</span><b>·</b><span>Existing plugin sections</span><b>·</b><span>Sample profile data</span><b>·</b><span>Temporary seasonal theme</span></div>
+    </section>
+    <section id="concepts" class="concepts" aria-label="Five Halloween sidepanel designs"></section>
+    <aside class="seasonal-note"><span>THE SEASONAL TOUCH</span><p>A pumpkin on the toolbar. Cobwebs tucked into corners. A rare ghost on refresh. Small details that can disappear when Halloween ends.</p></aside>
+  </main>
+  <nav class="prototype-switcher" aria-label="Prototype design switcher">
+    <button id="previous" aria-label="Previous design">←</button>
+    <div id="variant-links" class="variant-links"></div>
+    <button id="next" aria-label="Next design">→</button>
+    <span class="switcher-divider"></span>
+    <a id="compare-link" href="?variant=all">Compare all five</a>
+  </nav>
+  <div id="status" class="status" role="status" aria-live="polite"></div>
+</body>
+</html>
