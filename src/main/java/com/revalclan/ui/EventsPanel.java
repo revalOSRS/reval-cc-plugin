@@ -3,7 +3,7 @@ package com.revalclan.ui;
 import com.revalclan.api.RevalApiService;
 import com.revalclan.api.events.EventsResponse;
 import com.revalclan.api.events.MySignUpsResponse;
-import com.revalclan.ui.components.SignUpNotice;
+import com.revalclan.ui.components.BuyInNotice;
 import com.revalclan.ui.components.SignUpSection;
 import com.revalclan.ui.components.EventCard;
 import com.revalclan.ui.components.Labels;
@@ -361,9 +361,8 @@ public class EventsPanel extends JPanel {
 				done.accept(null);
 				SwingUtilities.invokeLater(() -> {
 					if (!sameSession(account)) return;
-					String message = response.getData() == null ? null : response.getData().getRegistrationMessage();
 					Long buyIn = event.getBuyInGp();
-					if ((buyIn != null && buyIn > 0) || message != null) showNotice(event, message);
+					if (buyIn != null && buyIn > 0) showBuyIn(event);
 					refresh();
 				});
 			}, error -> done.accept(error.getMessage()));
@@ -389,7 +388,7 @@ public class EventsPanel extends JPanel {
 
 		@Override
 		public void showBuyIn(EventsResponse.EventSummary event) {
-			showNotice(event, null);
+			EventsPanel.this.showBuyIn(event);
 		}
 
 		private boolean canAct(Consumer<String> done) {
@@ -408,10 +407,10 @@ public class EventsPanel extends JPanel {
 		}
 	};
 
-	/** After signing up (and from the Pay button): the buy-in to pay and/or the admin's message. EDT only. */
-	private void showNotice(EventsResponse.EventSummary event, String message) {
+	/** After signing up (and from the Pay button): the buy-in to pay and who to pay. EDT only. */
+	private void showBuyIn(EventsResponse.EventSummary event) {
 		noticeLayer.removeAll();
-		SignUpNotice notice = new SignUpNotice(event.getName(), event.getBuyInGp(), message,
+		BuyInNotice notice = new BuyInNotice(event.getName(), event.getBuyInGp(),
 			(rank, label) -> { if (rankIcons != null) rankIcons.apply(rank, label, 13); },
 			() -> { noticeLayer.setVisible(false); noticeLayer.removeAll(); });
 		notice.setPreferredSize(new Dimension(205, notice.getPreferredSize().height));

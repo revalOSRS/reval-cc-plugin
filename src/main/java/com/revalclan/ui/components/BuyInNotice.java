@@ -10,25 +10,18 @@ import javax.swing.border.EmptyBorder;
 import java.awt.*;
 
 /**
- * Pop-up shown right after signing up (and from the Pay button): the buy-in
- * still to pay, and/or the message the admin wrote for the event.
+ * Pop-up shown right after signing up for an event with a buy-in (and from the
+ * Pay button): how much to pay and who to pay it to.
  * The Events panel shows it as an overlay inside the side panel, never as a
  * window, so it can't take focus or input away from the game.
  */
-public class SignUpNotice extends JPanel {
+public class BuyInNotice extends JPanel {
 	/** The only ranks that take buy-ins: Owner (gold key) and Deputy owner (silver key). */
 	public static final String[][] PAY_TO = {{"owner", "Owner"}, {"deputy_owner", "Deputy owner"}};
 
-	private final Color accent;
-
-	/**
-	 * buyInGp and message may each be null (not both). iconFor fills a label with a rank's
-	 * in-game clan icon (ClanRankIconResolver.apply in the client).
-	 */
-	public SignUpNotice(String eventName, Long buyInGp, String message,
-						java.util.function.BiConsumer<String, JLabel> iconFor, Runnable onClose) {
-		boolean buyIn = buyInGp != null && buyInGp > 0;
-		accent = buyIn ? UIConstants.ACCENT_GOLD : UIConstants.ACCENT_BLUE;
+	/** iconFor fills a label with a rank's in-game clan icon (ClanRankIconResolver.apply in the client). */
+	public BuyInNotice(String eventName, long buyInGp,
+					   java.util.function.BiConsumer<String, JLabel> iconFor, Runnable onClose) {
 		setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
 		setOpaque(false);
 		setBorder(new EmptyBorder(16, 16, 14, 16));
@@ -37,16 +30,10 @@ public class SignUpNotice extends JPanel {
 		done.setAlignmentX(Component.CENTER_ALIGNMENT);
 		add(done);
 		add(Box.createRigidArea(new Dimension(0, 10)));
-		if (buyIn) addBuyIn(buyInGp, iconFor);
-		if (message != null) {
-			JLabel text = Labels.wrapped(message, FontManager.getRunescapeSmallFont(), UIConstants.TEXT_PRIMARY, 165);
-			text.setAlignmentX(Component.CENTER_ALIGNMENT);
-			add(text);
-			add(Box.createRigidArea(new Dimension(0, 14)));
-		}
+		addBuyIn(buyInGp, iconFor);
 
-		JButton ok = new AccentButton("Got it", accent);
-		if (buyIn) ok.setForeground(new Color(25, 20, 10));
+		JButton ok = new AccentButton("Got it", UIConstants.ACCENT_GOLD);
+		ok.setForeground(new Color(25, 20, 10));
 		ok.setAlignmentX(Component.CENTER_ALIGNMENT);
 		ok.setMaximumSize(new Dimension(140, 28));
 		ok.setPreferredSize(new Dimension(140, 28));
@@ -102,9 +89,9 @@ public class SignUpNotice extends JPanel {
 		g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 		g2.setColor(UIConstants.CARD_BG);
 		g2.fillRoundRect(0, 0, getWidth(), getHeight(), 14, 14);
-		g2.setColor(Colors.withAlpha(accent, 140));
+		g2.setColor(Colors.withAlpha(UIConstants.ACCENT_GOLD, 140));
 		g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 14, 14);
-		g2.setColor(accent);
+		g2.setColor(UIConstants.ACCENT_GOLD);
 		g2.fillRoundRect(16, 0, getWidth() - 32, 3, 3, 3);
 		g2.dispose();
 	}
