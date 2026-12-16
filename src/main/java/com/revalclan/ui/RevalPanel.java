@@ -404,7 +404,7 @@ public class RevalPanel extends PluginPanel {
 		leaderboardPanel.init(apiService, assetLoader, itemManager, rankIconResolver);
 		achievementsPanel.init(apiService, client);
 		competitionsPanel.init(apiService, client, itemManager);
-		eventsPanel.init(apiService, client);
+		eventsPanel.init(apiService, client, rankIconResolver);
 		diaryPanel.init(apiService, client, assetLoader);
 		publicLoads.put("RANKING", rankingPanel::load);
 		publicLoads.put("LEADERBOARD", leaderboardPanel::refresh);
