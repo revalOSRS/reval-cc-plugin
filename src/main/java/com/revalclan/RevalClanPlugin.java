@@ -7,6 +7,7 @@ import com.revalclan.collectionlog.CollectionLogManager;
 import com.revalclan.collectionlog.CollectionLogSyncButton;
 import com.revalclan.collectionlog.SyncGuide;
 import com.revalclan.collectionlog.SyncGuideOverlay;
+import com.revalclan.events.CheckInReminder;
 import com.revalclan.events.RegistrationMarksOverlay;
 import com.revalclan.teams.ClanTeamColors;
 import com.revalclan.ui.leaguesbingo.LeaguesBingoPanel;
@@ -97,6 +98,7 @@ public class RevalClanPlugin extends Plugin {
 	@Inject	private SyncGuideOverlay syncGuideOverlay;
 	@Inject	private ClanTeamColors clanTeamColors;
 	@Inject	private RegistrationMarksOverlay registrationMarksOverlay;
+	@Inject	private CheckInReminder checkInReminder;
 	@Inject	private OverlayManager overlayManager;
 	@Inject	private ClanRankIconResolver rankIconResolver;
 
@@ -284,6 +286,7 @@ public class RevalClanPlugin extends Plugin {
 	protected void shutDown() throws Exception {
 		lifecycle.cancel();
 		pendingLoginNotification = false;
+		checkInReminder.reset();
 		webhookService.shutDown();
 		sessionTracker.shutDown();
 		sessionTracker.setOnHeartbeatResponse(null);
@@ -356,6 +359,7 @@ public class RevalClanPlugin extends Plugin {
 				lootNotifier.flushPending();
 				eventFilterManager.resetSession();
 				revalApiService.resetEventsSession();
+				checkInReminder.reset();
 				boolean wasInClan = clanMembership.isMember();
 				clanMembership.reset();
 				clanRosterReporter.reset();
@@ -414,6 +418,8 @@ public class RevalClanPlugin extends Plugin {
 		if (revalPanel != null) {
 			revalPanel.onLoggedIn();
 		}
+
+		checkInReminder.onLogin(due -> { if (revalPanel != null) revalPanel.setCheckInDue(due); });
 	}
 
 	private void onChanges(JsonObject response) {

@@ -90,6 +90,12 @@ public class EventsPanel extends JPanel {
 	}
 
 	private ClanRankIconResolver rankIcons;
+	/** Told after each load whether any event still waits for this account's check-in. EDT. */
+	private Consumer<Boolean> onCheckInDue;
+
+	public void setOnCheckInDue(Consumer<Boolean> onCheckInDue) {
+		this.onCheckInDue = onCheckInDue;
+	}
 
 	public void init(RevalApiService apiService, Client client, ClanRankIconResolver rankIcons) {
 		this.apiService = apiService;
@@ -270,6 +276,7 @@ public class EventsPanel extends JPanel {
 					event.setMyStatus(signUp.getStatus());
 					event.setMyFlag(signUp.getFlag());
 					event.setMyNote(signUp.getNote());
+					event.setMyConfirmedAt(signUp.getConfirmedAt());
 				}
 			}
 			List<EventsResponse.Requirement> requirements = event.getRequirements();
@@ -302,7 +309,9 @@ public class EventsPanel extends JPanel {
 			}
 
 			displayEvents();
-
+			if (onCheckInDue != null && allEvents.stream().anyMatch(EventsResponse.EventSummary::isMineLoaded)) {
+				onCheckInDue.accept(allEvents.stream().anyMatch(EventsResponse.EventSummary::needsMyCheckIn));
+			}
 		});
 	}
 
@@ -382,6 +391,15 @@ public class EventsPanel extends JPanel {
 			if (!canAct(done)) return;
 			long account = currentAccountHash;
 			apiService.cancelEventRegistration(event.getId(), account,
+				response -> { done.accept(null); refreshIfSame(account); },
+				error -> done.accept(error.getMessage()));
+		}
+
+		@Override
+		public void confirm(EventsResponse.EventSummary event, Consumer<String> done) {
+			if (!canAct(done)) return;
+			long account = currentAccountHash;
+			apiService.confirmCheckIn(event.getId(), account,
 				response -> { done.accept(null); refreshIfSame(account); },
 				error -> done.accept(error.getMessage()));
 		}

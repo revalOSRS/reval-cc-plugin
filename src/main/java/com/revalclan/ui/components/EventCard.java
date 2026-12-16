@@ -75,7 +75,8 @@ public class EventCard extends JPanel {
 				g2d.setStroke(new BasicStroke(1));
 				g2d.draw(new RoundRectangle2D.Float(0.5f, 0.5f, getWidth() - 1, getHeight() - 1, 12, 12));
 
-				g2d.setColor(getAccentColor());
+				// Gold while the player still has to check in
+				g2d.setColor(event.needsMyCheckIn() ? UIConstants.ACCENT_GOLD : getAccentColor());
 				g2d.fillRoundRect(0, 8, 4, getHeight() - 16, 4, 4);
 
 				g2d.dispose();
@@ -99,33 +100,18 @@ public class EventCard extends JPanel {
 		add(card, BorderLayout.CENTER);
 	}
 
+	/** Type and status badges on one row; the name below at full width, wrapping when long. */
 	private JPanel buildHeader() {
-		JPanel header = new JPanel(new BorderLayout(8, 0));
-		header.setOpaque(false);
+		JPanel badges = Labels.row();
+		badges.add(createBadge(event.getEventTypeDisplay(), getAccentColor()), BorderLayout.WEST);
+		badges.add(createBadge(isActive ? "LIVE" : event.getTimeUntilStart(), getAccentColor()), BorderLayout.EAST);
+		badges.setMaximumSize(new Dimension(Integer.MAX_VALUE, badges.getPreferredSize().height));
+
+		JPanel header = Labels.column();
 		header.setAlignmentX(Component.LEFT_ALIGNMENT);
-		header.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
-
-		JPanel left = Labels.column();
-
-		JLabel typeBadge = createBadge(event.getEventTypeDisplay(), getAccentColor());
-		typeBadge.setAlignmentX(Component.LEFT_ALIGNMENT);
-
-		JLabel title = Labels.bold(event.getName(), UIConstants.TEXT_PRIMARY);
-
-		left.add(typeBadge);
-		left.add(Box.createRigidArea(new Dimension(0, 4)));
-		left.add(title);
-
-		String statusText = isActive ? "LIVE" : event.getTimeUntilStart();
-		JLabel statusBadge = createBadge(statusText, getAccentColor());
-
-		JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-		right.setOpaque(false);
-		right.add(statusBadge);
-
-		header.add(left, BorderLayout.WEST);
-		header.add(right, BorderLayout.EAST);
-
+		header.add(badges);
+		header.add(Box.createRigidArea(new Dimension(0, 4)));
+		header.add(Labels.wrapped(event.getName(), FontManager.getRunescapeBoldFont(), UIConstants.TEXT_PRIMARY, 170));
 		return header;
 	}
 
@@ -141,7 +127,7 @@ public class EventCard extends JPanel {
 
 		// Stats row
 		int participants = event.getActiveRegistrationCount();
-		JLabel stats = Labels.small("Duration: " + event.getDuration() + "  |  " +
+		JLabel stats = Labels.small(event.getDuration() + "  |  " +
 			participants + " participant" + (participants != 1 ? "s" : ""), UIConstants.TEXT_SECONDARY);
 		content.add(stats);
 

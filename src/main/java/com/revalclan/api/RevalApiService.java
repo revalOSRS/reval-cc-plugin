@@ -220,6 +220,18 @@ public class RevalApiService {
             RegistrationResponse.class, onSuccess, onError);
     }
 
+    /** Confirms during check-in that the account is still in; repeating it is harmless. */
+    public void confirmCheckIn(String eventId, long accountHash,
+                               Consumer<RegistrationResponse> onSuccess, Consumer<Exception> onError) {
+        post(ApiEndpoints.eventRegister(eventId) + "/confirm", "{\"accountHash\":\"" + accountHash + "\"}",
+            RegistrationResponse.class, onSuccess, onError);
+    }
+
+    /** The event list for a one-off read: not published to listeners and never cancels a panel load. */
+    public void peekEvents(Consumer<EventsResponse> onSuccess, Consumer<Exception> onError) {
+        get(ApiEndpoints.EVENTS, EventsResponse.class, onSuccess, onError);
+    }
+
     /** The account's own sign-ups (with flags) and requirement checks; the public list leaves both out. */
     public void fetchMySignUps(long accountHash, Consumer<MySignUpsResponse> onSuccess, Consumer<Exception> onError) {
         get(ApiEndpoints.EVENTS + "/me?accountHash=" + accountHash, MySignUpsResponse.class, onSuccess, onError);

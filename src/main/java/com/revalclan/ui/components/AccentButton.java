@@ -28,9 +28,14 @@ public class AccentButton extends JButton {
 	protected void paintComponent(Graphics g) {
 		Color bg = !isEnabled() ? Colors.withAlpha(color, 100)
 			: getModel().isPressed() ? color.darker()
-			: getModel().isRollover() ? color.brighter()
+			: getModel().isRollover() ? lighter(color)
 			: color;
 		RoundedPanel.fill(g, this, bg, 8);
 		super.paintComponent(g);
+	}
+
+	/** A small step toward white; brighter() washes light accents out under white text. */
+	private static Color lighter(Color c) {
+		return new Color(c.getRed() + (255 - c.getRed()) / 6, c.getGreen() + (255 - c.getGreen()) / 6, c.getBlue() + (255 - c.getBlue()) / 6);
 	}
 }

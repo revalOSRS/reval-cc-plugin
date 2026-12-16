@@ -7,6 +7,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -42,6 +43,11 @@ public class EventsResponse extends ApiResponse {
         private transient String myStatus;
         private transient String myFlag;
         private transient String myNote;
+        /** When this account confirmed it is still in; null until it does. */
+        private transient String myConfirmedAt;
+
+        /** Admin-set check-in window; null when the event has none. */
+        private CheckIn checkIn;
 
         /** Admin-set sign-up requirements; have/met are filled per account from GET /events/me. */
         private List<Requirement> requirements;
@@ -61,6 +67,18 @@ public class EventsResponse extends ApiResponse {
 
         public boolean isSignUpOpen() {
             return "scheduled".equals(status);
+        }
+
+        /** Signed up (by GET /events/me), not confirmed yet, and the check-in window is open. */
+        public boolean needsMyCheckIn() {
+            return mineLoaded && myConfirmedAt == null && checkIn != null && checkIn.isOpen()
+                && ("pending".equalsIgnoreCase(myStatus) || "registered".equalsIgnoreCase(myStatus));
+        }
+
+        /** Active sign-ups (pending or registered): the check-in total. */
+        public int getSignUpCount() {
+            if (registrations == null) return 0;
+            return (int) registrations.stream().filter(r -> r.isPending() || r.isRegistered()).count();
         }
 
         public boolean isLeaguesBingo() {
@@ -166,6 +184,46 @@ public class EventsResponse extends ApiResponse {
         
         public boolean isActive() {
             return isPending() || isRegistered() || isScheduled();
+        }
+    }
+
+    /** Window in which signed-up players confirm they are still in. */
+    @Getter
+    @Setter
+    public static class CheckIn {
+        private String opensAt;
+        private String closesAt;
+        /** Sign-ups that have confirmed so far. */
+        private int confirmed;
+
+        public boolean isOpen() {
+            Instant now = Instant.now();
+            Instant opens = instant(opensAt), closes = instant(closesAt);
+            return opens != null && closes != null && !now.isBefore(opens) && now.isBefore(closes);
+        }
+
+        public boolean isClosed() {
+            Instant closes = instant(closesAt);
+            return closes != null && !Instant.now().isBefore(closes);
+        }
+
+        /** Open, with a day or less to go. */
+        public boolean isLastCall() {
+            return isOpen() && Duration.between(Instant.now(), instant(closesAt)).compareTo(Duration.ofHours(24)) <= 0;
+        }
+
+        /** "2d 4h", "5h", "40m" until the window closes. */
+        public String getTimeLeft() {
+            Instant closes = instant(closesAt);
+            return closes == null ? "" : DateTimeUtil.formatRemaining(Duration.between(Instant.now(), closes));
+        }
+
+        private static Instant instant(String iso) {
+            try {
+                return iso == null ? null : DateTimeUtil.parseToInstant(iso);
+            } catch (RuntimeException e) {
+                return null;
+            }
         }
     }
 
