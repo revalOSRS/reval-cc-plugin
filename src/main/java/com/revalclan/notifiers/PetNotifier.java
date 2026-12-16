@@ -92,12 +92,15 @@ public class PetNotifier extends BaseNotifier {
 	/** A new collection log slot named it: a first copy, even when the game said "would have been followed" (sent to Probita). */
 	private boolean newLogEntry;
 	private String killCount;
+	/** A clan broadcast already described this drop: the next one is for the next drop. */
+	private boolean broadcastSeen;
 	private Map<String, Object> pendingData;
 
 	// Evidence that arrived before any personal message.
 	private String earlyName;
 	private boolean earlyNewLog;
 	private String earlyMilestone;
+	private boolean earlyBroadcast;
 	private int earlyAge;
 
 	private boolean popupStarted;
@@ -158,7 +161,7 @@ public class PetNotifier extends BaseNotifier {
 		if (!isLocalPlayer(clan.group("user"))) return;
 		String source = parseSource(clan.group("milestone"));
 		if (source == null) source = parseSource(clan.group("pet"));
-		offer(broadcastPetName(clan.group("pet")), false, parseMilestone(clan.group("milestone")), source);
+		offer(broadcastPetName(clan.group("pet")), false, parseMilestone(clan.group("milestone")), source, true);
 	}
 
 	/** Collection log popup: NOTIFICATION_START then NOTIFICATION_DELAY, titled "Collection log". */
@@ -252,6 +255,7 @@ public class PetNotifier extends BaseNotifier {
 		petName = null;
 		newLogEntry = false;
 		killCount = null;
+		broadcastSeen = false;
 		pendingData = null;
 		popupStarted = false;
 		broadcastSource = null;
@@ -269,6 +273,7 @@ public class PetNotifier extends BaseNotifier {
 			petName = earlyName;
 			newLogEntry = earlyNewLog;
 			killCount = earlyMilestone;
+			broadcastSeen = earlyBroadcast;
 		}
 		clearEarly();
 	}
@@ -277,21 +282,22 @@ public class PetNotifier extends BaseNotifier {
 	private void offerItemName(String item, boolean fromNewLogEntry) {
 		String name = item.trim();
 		if (name.endsWith(".") && !isPetItem(name)) name = name.substring(0, name.length() - 1).trim();
-		if (isPetItem(name)) offer(name, fromNewLogEntry, null, null);
+		if (isPetItem(name)) offer(name, fromNewLogEntry, null, null, false);
 	}
 
 	/** Evidence for a drop; the count and source only stick to the pet they name. */
-	private void offer(String name, boolean fromNewLogEntry, String milestone, String source) {
-		// Another pet, or a second count for this one: it's the next drop's broadcast, arriving
+	private void offer(String name, boolean fromNewLogEntry, String milestone, String source, boolean broadcast) {
+		// Another pet, or a second broadcast for this one: it's the next drop's, arriving
 		// while this drop waits out its loot window.
 		boolean nextDrop = gameMessage != null && petName != null
-			&& (!name.equalsIgnoreCase(petName) || (milestone != null && killCount != null));
+			&& (!name.equalsIgnoreCase(petName) || (broadcast && broadcastSeen));
 		if (gameMessage == null || nextDrop) {
 			if (earlyName == null) earlyName = name;
 			if (name.equalsIgnoreCase(earlyName)) {
 				earlyNewLog |= fromNewLogEntry;
 				if (milestone != null) earlyMilestone = milestone;
 				if (source != null) earlySource = source;
+				earlyBroadcast |= broadcast;
 				earlyAge = 0;
 			}
 			return;
@@ -301,6 +307,7 @@ public class PetNotifier extends BaseNotifier {
 			newLogEntry |= fromNewLogEntry;
 			if (milestone != null) killCount = milestone;
 			if (source != null) broadcastSource = source;
+			broadcastSeen |= broadcast;
 		}
 	}
 
@@ -309,6 +316,7 @@ public class PetNotifier extends BaseNotifier {
 		earlyNewLog = false;
 		earlyMilestone = null;
 		earlySource = null;
+		earlyBroadcast = false;
 		earlyAge = 0;
 	}
 

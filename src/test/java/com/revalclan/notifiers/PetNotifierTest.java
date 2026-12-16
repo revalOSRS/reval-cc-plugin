@@ -615,4 +615,17 @@ public class PetNotifierTest {
 		assertEquals("Baby mole", sent.get(1).get("petName"));
 		assertEquals("Giant Mole", sent.get(1).get("source"));
 	}
+
+	@Test public void aSecondBroadcastWithoutACountStillBelongsToTheNextDrop() {
+		pets.onChatMessage(FOLLOW);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental at 42 kills.");
+		ticks(1);
+		pets.onClanNotification("Alice has a funny feeling like being followed: Pet chaos elemental from Chaos Fanatic.");
+		pets.onChatMessage(FOLLOW);
+		ticks(PetNotifier.MAX_TICKS_WAIT + 2);
+		assertEquals(2, sent.size());
+		assertNull(sent.get(0).get("source"));
+		assertEquals("Pet chaos elemental", sent.get(1).get("petName"));
+		assertEquals("Chaos Fanatic", sent.get(1).get("source"));
+	}
 }
