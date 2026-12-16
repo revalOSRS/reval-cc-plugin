@@ -4,15 +4,9 @@ import com.revalclan.collectionlog.GreenlogCounterSnapshot;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ScriptID;
 import net.runelite.api.gameval.VarClientID;
-import net.runelite.client.eventbus.Subscribe;
-import net.runelite.client.events.NpcLootReceived;
-import net.runelite.client.plugins.loottracker.LootReceived;
-import net.runelite.http.api.loottracker.LootRecordType;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
-import java.util.ArrayDeque;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -30,11 +24,6 @@ import java.util.regex.Pattern;
  * Evidence may arrive before the personal message, so it is kept for a few ticks.
  * Without a name the event still goes out; the server keeps it pending and names it
  * from the next collection log sync or an admin.
- * <p>
- * The source is the NPC the pet came from: the broadcast's "from X" when it has one,
- * else the one NPC whose loot arrived within {@link #SOURCE_TICKS} of the pet's tick.
- * Two different NPCs in that window (a cannon, a multi) send no source: a wrong
- * source would reject a real pet, a missing one only leaves it unchecked.
  */
 @Slf4j
 @Singleton
@@ -69,7 +58,7 @@ public class PetNotifier extends BaseNotifier {
 		Pattern.CASE_INSENSITIVE
 	);
 
-	private static final Pattern SOURCE_SUFFIX = Pattern.compile("\\s+from\\s+(?<source>.+?)\\.?$", Pattern.CASE_INSENSITIVE);
+	private static final Pattern SOURCE_SUFFIX = Pattern.compile("\\s+from\\s+.+$", Pattern.CASE_INSENSITIVE);
 
 	private static final String POPUP_PREFIX = "New item:";
 
@@ -79,8 +68,6 @@ public class PetNotifier extends BaseNotifier {
 	static final int MILESTONE_WAIT = 3;
 	/** How long evidence seen before the personal message stays usable. */
 	static final int LOOKBACK_TICKS = 5;
-	/** NPC loot this many ticks either side of the personal message counts as the pet's source. */
-	static final int SOURCE_TICKS = 2;
 
 	// The pending drop, from its personal message until it is sent (null when none).
 	private String gameMessage;
@@ -92,28 +79,15 @@ public class PetNotifier extends BaseNotifier {
 	/** A new collection log slot named it: a first copy, even when the game said "would have been followed" (sent to Probita). */
 	private boolean newLogEntry;
 	private String killCount;
-	/** A clan broadcast already described this drop: the next one is for the next drop. */
-	private boolean broadcastSeen;
 	private Map<String, Object> pendingData;
 
 	// Evidence that arrived before any personal message.
 	private String earlyName;
 	private boolean earlyNewLog;
 	private String earlyMilestone;
-	private boolean earlyBroadcast;
 	private int earlyAge;
 
 	private boolean popupStarted;
-
-	/** Recent NPC loot (any loot, not only watched drops), oldest first. */
-	private final Deque<Loot> recentLoot = new ArrayDeque<>();
-	/** Client tick of the pending drop's personal message. */
-	private int dropTick;
-	/** Infer nothing for the pending drop: it straddled a hop, or goes out early on logout. */
-	private boolean noInference;
-	/** The broadcast's "from X" for the pending drop, or before one. */
-	private String broadcastSource;
-	private String earlySource;
 
 	@Override
 	public boolean isEnabled() {
@@ -159,9 +133,7 @@ public class PetNotifier extends BaseNotifier {
 			return;
 		}
 		if (!isLocalPlayer(clan.group("user"))) return;
-		String source = parseSource(clan.group("milestone"));
-		if (source == null) source = parseSource(clan.group("pet"));
-		offer(broadcastPetName(clan.group("pet")), false, parseMilestone(clan.group("milestone")), source, true);
+		offer(broadcastPetName(clan.group("pet")), false, parseMilestone(clan.group("milestone")));
 	}
 
 	/** Collection log popup: NOTIFICATION_START then NOTIFICATION_DELAY, titled "Collection log". */
@@ -179,32 +151,13 @@ public class PetNotifier extends BaseNotifier {
 		}
 	}
 
-	/** NPC kills: a pet drops on the tick of the kill that gave it. */
-	@Subscribe
-	public void onNpcLootReceived(NpcLootReceived event) {
-		recordLoot(event.getNpc().getName());
-	}
-
-	/** Bosses whose loot only reaches the loot tracker (Araxxor, the Whisperer, ...). */
-	@Subscribe
-	public void onLootReceived(LootReceived event) {
-		if (event.getType() == LootRecordType.NPC) recordLoot(event.getName());
-	}
-
-	private void recordLoot(String name) {
-		if (name == null || name.isEmpty()) return;
-		int now = client.getTickCount();
-		recentLoot.addLast(new Loot(name, now));
-		// Older than any window a pending or upcoming drop could still look at.
-		while (!recentLoot.isEmpty() && now - recentLoot.peekFirst().tick > SOURCE_TICKS + MAX_TICKS_WAIT) recentLoot.removeFirst();
-	}
-
 	public void onGameTick() {
-		// Early evidence ages even while another drop is pending.
-		if (earlyName != null || earlyMilestone != null) {
-			if (++earlyAge > LOOKBACK_TICKS) clearEarly();
+		if (gameMessage == null) {
+			if (earlyName != null || earlyMilestone != null) {
+				if (++earlyAge > LOOKBACK_TICKS) clearEarly();
+			}
+			return;
 		}
-		if (gameMessage == null) return;
 
 		// First tick after the personal message: the drop tick's varp and XP updates are applied
 		if (pendingData == null) {
@@ -215,39 +168,12 @@ public class PetNotifier extends BaseNotifier {
 
 		if (petName != null) ticksNamed++;
 
-		// Without the broadcast's "from X", wait out the loot window: the kill can land a tick or two late.
-		boolean sourceKnown = broadcastSource != null || client.getTickCount() - dropTick > SOURCE_TICKS;
-		boolean settled = petName != null && (killCount != null || ticksNamed >= MILESTONE_WAIT) && sourceKnown;
+		boolean settled = petName != null && (killCount != null || ticksNamed >= MILESTONE_WAIT);
 		if (settled || ticksWaited > MAX_TICKS_WAIT) flush();
 	}
 
-	/** Logout: forget the pending drop and every bit of evidence. */
 	@Override
 	public void reset() {
-		clearPending();
-		clearEarly();
-		recentLoot.clear();
-	}
-
-	/** World hop: loot from the old world is no one's source on the new one. */
-	public void onHop() {
-		recentLoot.clear();
-		clearEarly();
-		if (gameMessage != null) noInference = true;
-	}
-
-	/**
-	 * Logout, before the membership cache resets: a named pet that was only waiting out its
-	 * loot window goes out now, without an inferred source. An unnamed one is dropped, as before.
-	 */
-	public void flushPending() {
-		if (gameMessage == null || petName == null) return;
-		noInference = true;
-		flush();
-	}
-
-	/** The pending drop is done. Recent loot and early evidence stay: they may belong to the next pet. */
-	private void clearPending() {
 		gameMessage = null;
 		wouldHave = false;
 		ticksWaited = 0;
@@ -255,17 +181,13 @@ public class PetNotifier extends BaseNotifier {
 		petName = null;
 		newLogEntry = false;
 		killCount = null;
-		broadcastSeen = false;
 		pendingData = null;
 		popupStarted = false;
-		broadcastSource = null;
-		noInference = false;
+		clearEarly();
 	}
 
 	private void startDrop(String message) {
 		gameMessage = message;
-		dropTick = client.getTickCount();
-		broadcastSource = earlySource;
 		wouldHave = message.toLowerCase(Locale.ROOT).contains("would have been");
 		ticksWaited = 0;
 		ticksNamed = 0;
@@ -273,7 +195,6 @@ public class PetNotifier extends BaseNotifier {
 			petName = earlyName;
 			newLogEntry = earlyNewLog;
 			killCount = earlyMilestone;
-			broadcastSeen = earlyBroadcast;
 		}
 		clearEarly();
 	}
@@ -282,32 +203,21 @@ public class PetNotifier extends BaseNotifier {
 	private void offerItemName(String item, boolean fromNewLogEntry) {
 		String name = item.trim();
 		if (name.endsWith(".") && !isPetItem(name)) name = name.substring(0, name.length() - 1).trim();
-		if (isPetItem(name)) offer(name, fromNewLogEntry, null, null, false);
+		if (isPetItem(name)) offer(name, fromNewLogEntry, null);
 	}
 
-	/** Evidence for a drop; the count and source only stick to the pet they name. */
-	private void offer(String name, boolean fromNewLogEntry, String milestone, String source, boolean broadcast) {
-		// Another pet, or a second broadcast for this one: it's the next drop's, arriving
-		// while this drop waits out its loot window.
-		boolean nextDrop = gameMessage != null && petName != null
-			&& (!name.equalsIgnoreCase(petName) || (broadcast && broadcastSeen));
-		if (gameMessage == null || nextDrop) {
+	private void offer(String name, boolean fromNewLogEntry, String milestone) {
+		if (gameMessage == null) {
 			if (earlyName == null) earlyName = name;
-			if (name.equalsIgnoreCase(earlyName)) {
-				earlyNewLog |= fromNewLogEntry;
-				if (milestone != null) earlyMilestone = milestone;
-				if (source != null) earlySource = source;
-				earlyBroadcast |= broadcast;
-				earlyAge = 0;
-			}
+			earlyNewLog |= fromNewLogEntry && name.equalsIgnoreCase(earlyName);
+			if (milestone != null) earlyMilestone = milestone;
+			earlyAge = 0;
 			return;
 		}
 		if (petName == null) petName = name;
 		if (name.equalsIgnoreCase(petName)) {
 			newLogEntry |= fromNewLogEntry;
 			if (milestone != null) killCount = milestone;
-			if (source != null) broadcastSource = source;
-			broadcastSeen |= broadcast;
 		}
 	}
 
@@ -315,14 +225,12 @@ public class PetNotifier extends BaseNotifier {
 		earlyName = null;
 		earlyNewLog = false;
 		earlyMilestone = null;
-		earlySource = null;
-		earlyBroadcast = false;
 		earlyAge = 0;
 	}
 
 	private void flush() {
 		if (gameMessage != null && isEnabled()) handleNotify();
-		clearPending();
+		reset();
 	}
 
 	private void handleNotify() {
@@ -333,46 +241,8 @@ public class PetNotifier extends BaseNotifier {
 		petData.put("obtained", !wouldHave || newLogEntry);
 		if (petName != null && !petName.isEmpty()) petData.put("petName", petName);
 		if (killCount != null && !killCount.isEmpty()) petData.put("killCount", killCount);
-		String source = petSource();
-		if (source != null) petData.put("source", source);
 		if (petName == null) log.debug("Pet sent without a name after {} ticks: {}", ticksWaited, gameMessage);
 		sendNotification(petData);
-	}
-
-	/** The broadcast's "from X", else the only NPC whose loot landed within the window; null when unsure. */
-	private String petSource() {
-		if (broadcastSource != null) return broadcastSource;
-		// Sent early (a second pet, a logout) or across a hop: the kill window isn't trustworthy.
-		if (noInference || client.getTickCount() - dropTick <= SOURCE_TICKS) return null;
-		// Only NPCs this pet can come from: a missed boss loot must not hand the pet to a nearby goblin.
-		Set<String> possible = petName == null ? null : PET_NPCS.get(petName.toLowerCase(Locale.ROOT).trim());
-		if (possible == null) return null;
-		String found = null;
-		for (Loot loot : recentLoot) {
-			if (Math.abs(loot.tick - dropTick) > SOURCE_TICKS) continue;
-			if (found == null) found = loot.name;
-			else if (!found.equalsIgnoreCase(loot.name)) return null;
-		}
-		return found != null && possible.contains(found.toLowerCase(Locale.ROOT)) ? found : null;
-	}
-
-	private static final class Loot {
-		final String name;
-		final int tick;
-
-		Loot(String name, int tick) {
-			this.name = name;
-			this.tick = tick;
-		}
-	}
-
-	/** "38 killcount from Zulrah." → "Zulrah"; null when there is no "from". */
-	static String parseSource(String raw) {
-		if (raw == null) return null;
-		Matcher m = SOURCE_SUFFIX.matcher(raw.trim());
-		if (!m.find()) return null;
-		String source = m.group("source").trim();
-		return source.isEmpty() ? null : source;
 	}
 
 	/** Trust system broadcasts; the catalogue only disambiguates a pet's own final period. */
@@ -474,18 +344,6 @@ public class PetNotifier extends BaseNotifier {
 		"lil' creator",
 		"pet penance queen",
 		"quetzin"
-	);
-
-	/**
-	 * The only pets two different bosses can drop (lower case). Every other pet's boss is
-	 * implied by its name, so it never gets an inferred source.
-	 */
-	static final Map<String, Set<String>> PET_NPCS = Map.of(
-		"pet chaos elemental", Set.of("chaos elemental", "chaos fanatic"),
-		"callisto cub", Set.of("callisto", "artio"),
-		"vet'ion jr.", Set.of("vet'ion", "calvar'ion"),
-		"venenatis spiderling", Set.of("venenatis", "spindel"),
-		"little nightmare", Set.of("the nightmare", "phosani's nightmare")
 	);
 
 	/**

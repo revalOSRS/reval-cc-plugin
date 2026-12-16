@@ -211,7 +211,6 @@ public class RevalClanPlugin extends Plugin {
 		sessionTracker.recoverPersistedSessions(0);
 
 		eventBus.register(lootNotifier);
-		eventBus.register(petNotifier);
 		eventBus.register(clanBrowserManager);
 		clanBrowserManager.startUp();
 		eventBus.register(clogPersonalBestCapture);
@@ -307,7 +306,6 @@ public class RevalClanPlugin extends Plugin {
 		}
 
 		eventBus.unregister(lootNotifier);
-		eventBus.unregister(petNotifier);
 		eventBus.unregister(clanBrowserManager);
 		clanBrowserManager.shutDown();
 		eventBus.unregister(clogPersonalBestCapture);
@@ -349,7 +347,6 @@ public class RevalClanPlugin extends Plugin {
 
 			case HOPPING:
 				levelNotifier.reset();
-				petNotifier.onHop();
 				// Each session is one world: close this segment now, the next LOGGED_IN opens the next
 				if (wasLoggedIn) sessionTracker.cutForHop();
 				break;
@@ -357,7 +354,6 @@ public class RevalClanPlugin extends Plugin {
 			case LOGIN_SCREEN: {
 				// Before the membership cache resets: loot still waiting out its window goes out
 				lootNotifier.flushPending();
-				petNotifier.flushPending();
 				eventFilterManager.resetSession();
 				revalApiService.resetEventsSession();
 				boolean wasInClan = clanMembership.isMember();
