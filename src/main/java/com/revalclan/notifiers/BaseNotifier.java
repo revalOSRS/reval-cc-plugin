@@ -149,9 +149,15 @@ public abstract class BaseNotifier implements SessionScoped {
 	 * varbit can tick every 30 seconds for the length of a game.
 	 */
 	protected void sendCompactNotification(String eventType, Map<String, Object> data) {
+		sendCompactNotification(eventType, data, null);
+	}
+
+	/** Compact send with the same response contract as {@link #sendNotification(Map, Consumer)}. */
+	protected void sendCompactNotification(String eventType, Map<String, Object> data, Consumer<JsonObject> onResponse) {
 		if (!passesClanCheck()) return;
 		addEventMetadata(eventType, data, false);
-		webhookService.sendDataAsync(data);
+		CompletableFuture<JsonObject> delivery = webhookService.sendDataAsync(data);
+		if (onResponse != null) delivery.thenAccept(onResponse);
 	}
 
 	/**

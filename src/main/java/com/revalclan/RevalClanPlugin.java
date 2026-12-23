@@ -53,6 +53,7 @@ import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.HitsplatApplied;
 import net.runelite.api.events.InteractingChanged;
+import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.NpcDespawned;
 import net.runelite.api.events.ActorDeath;
 import net.runelite.api.events.ChatMessage;
@@ -102,6 +103,7 @@ public class RevalClanPlugin extends Plugin {
 
 	@Inject	private LootNotifier lootNotifier;
 	@Inject	private VarbitNotifier varbitNotifier;
+	@Inject	private OwnedItemNotifier ownedItemNotifier;
 
 	@Inject	private ClogPersonalBestCapture clogPersonalBestCapture;
 	@Inject	private CombatAchievementPersonalBestCapture combatAchievementPersonalBestCapture;
@@ -573,6 +575,11 @@ public class RevalClanPlugin extends Plugin {
 		if (!clanMembership.isMember()) return;
 		diaryNotifier.onVarbitChanged(event);
 		varbitNotifier.onVarbitChanged(event);
+	}
+
+	@Subscribe
+	public void onItemContainerChanged(ItemContainerChanged event) {
+		ownedItemNotifier.onItemContainerChanged(event);
 	}
 
 	@Subscribe
