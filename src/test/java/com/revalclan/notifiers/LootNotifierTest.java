@@ -327,13 +327,27 @@ public class LootNotifierTest {
 	}
 
 	private void pickpocket(int tick) {
+		pickpocket(tick, "Vallessia von Pitt", "vyre");
+	}
+
+	private void pickpocket(int tick, String npcName, String chatName) {
+		net.runelite.api.NPC npc = mock(net.runelite.api.NPC.class);
+		when(npc.getName()).thenReturn(npcName);
+		net.runelite.api.MenuEntry entry = mock(net.runelite.api.MenuEntry.class);
+		when(entry.getOption()).thenReturn("Pickpocket");
+		when(entry.getNpc()).thenReturn(npc);
+		notifier.onMenuOptionClicked(new net.runelite.api.events.MenuOptionClicked(entry));
 		when(client.getTickCount()).thenReturn(tick);
-		notifier.onGameMessage("You pick the vyre's pocket.");
+		notifier.onGameMessage("You pick the " + chatName + "'s pocket.");
 	}
 
 	private void gameReportsPickpocket() {
+		gameReportsLoot("Vallessia von Pitt");
+	}
+
+	private void gameReportsLoot(String npcName) {
 		net.runelite.api.NPCComposition npc = mock(net.runelite.api.NPCComposition.class);
-		lenient().when(npc.getName()).thenReturn("Vallessia von Pitt");
+		when(npc.getName()).thenReturn(npcName);
 		notifier.onServerNpcLoot(new net.runelite.client.events.ServerNpcLoot(npc, List.of(new ItemStack(13652, 2))));
 	}
 
@@ -367,6 +381,22 @@ public class LootNotifierTest {
 		gameReportsPickpocket();
 		ticks(2);
 		assertEquals(1, sent.size());
+	}
+
+	@Test public void aKillOnTheSameTickIsNotThePickpocket() {
+		pickpocket(100);
+		gameReportsLoot("Vyrewatch Sentinel");
+		gameReportsPickpocket();
+		ticks(2);
+		assertEquals("The kill is reported by NpcLootReceived instead", 1, sent.size());
+		assertEquals("Vyre", sent.get(0).get("source"));
+	}
+
+	@Test public void hamMembersKeepTheLootTrackersName() {
+		pickpocket(100, "H.A.M. Member", "woman");
+		gameReportsLoot("H.A.M. Member");
+		ticks(2);
+		assertEquals("H.A.M. Member", sent.get(0).get("source"));
 	}
 
 	@Test public void npcLootOnALaterTickIsNotAPickpocket() {

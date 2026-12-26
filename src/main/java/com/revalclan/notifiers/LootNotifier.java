@@ -130,6 +130,9 @@ public class LootNotifier extends BaseNotifier {
 	/** Same line the loot tracker reads, so both name the source alike ("Vyre"). */
 	private static final Pattern PICKPOCKET_PATTERN = Pattern.compile("You pick (?:the )?(?<target>.+)'s? pocket.*");
 
+	/** Name of the NPC last clicked to pickpocket, or null before the first click. */
+	private String pickpocketNpc;
+
 	/** Source of the latest successful pickpocket, or null before the first one. */
 	private String pickpocketSource;
 
@@ -286,7 +289,9 @@ public class LootNotifier extends BaseNotifier {
 
 		// The loot tracker reads pickpockets off an inventory change, so it misses items that
 		// fall to the floor because the inventory is full. The game's own report has them.
-		if (pickpocketSource != null && pickpocketTick == client.getTickCount()) {
+		// Matched on the NPC: a cannon or thrall kill can report loot on the same tick.
+		if (pickpocketSource != null && pickpocketTick == client.getTickCount()
+			&& event.getComposition().getName().equals(pickpocketNpc)) {
 			handlePickpocket(event.getItems(), pickpocketSource);
 			return;
 		}
@@ -406,6 +411,11 @@ public class LootNotifier extends BaseNotifier {
 	 */
 	@Subscribe
 	public void onMenuOptionClicked(MenuOptionClicked event) {
+		if ("Pickpocket".equals(event.getMenuOption())) {
+			NPC npc = event.getMenuEntry().getNpc();
+			if (npc != null) pickpocketNpc = npc.getName();
+			return;
+		}
 		if (!"Drop".equals(event.getMenuOption())) return;
 
 		int itemId = event.getItemId();
@@ -537,6 +547,7 @@ public class LootNotifier extends BaseNotifier {
 		lastInventoryKnown = false;
 		recentRealLootSources.clear();
 		lastLocalDeathTick = -1;
+		pickpocketNpc = null;
 		pickpocketSource = null;
 		pickpocketHandled = false;
 		tickCounter = 0;
@@ -621,6 +632,10 @@ public class LootNotifier extends BaseNotifier {
 		Matcher pickpocket = PICKPOCKET_PATTERN.matcher(message);
 		if (pickpocket.matches()) {
 			pickpocketSource = WordUtils.capitalize(pickpocket.group("target"));
+			// The chat line calls H.A.M. members "man" and "woman"; the loot tracker does not
+			if ("H.A.M. Member".equals(pickpocketNpc) && Set.of("Man", "Woman").contains(pickpocketSource)) {
+				pickpocketSource = pickpocketNpc;
+			}
 			pickpocketTick = client.getTickCount();
 			pickpocketHandled = false;
 			return;
