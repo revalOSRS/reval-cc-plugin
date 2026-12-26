@@ -22,11 +22,13 @@ import net.runelite.client.events.ServerNpcLoot;
 import net.runelite.client.game.ItemStack;
 import net.runelite.client.plugins.loottracker.LootReceived;
 import net.runelite.http.api.loottracker.LootRecordType;
+import org.apache.commons.text.WordUtils;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.util.*;
 import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Singleton
 public class LootNotifier extends BaseNotifier {
@@ -124,6 +126,21 @@ public class LootNotifier extends BaseNotifier {
 	private int lastLocalDeathTick = -1;
 
 	private int tickCounter = 0;
+
+	/** Same line the loot tracker reads, so both name the source alike ("Vyre"). */
+	private static final Pattern PICKPOCKET_PATTERN = Pattern.compile("You pick (?:the )?(?<target>.+)'s? pocket.*");
+
+	/** Name of the NPC last clicked to pickpocket, or null before the first click. */
+	private String pickpocketNpc;
+
+	/** Source of the latest successful pickpocket, or null before the first one. */
+	private String pickpocketSource;
+
+	/** Client tick of the latest successful pickpocket. */
+	private int pickpocketTick;
+
+	/** The latest pickpocket's loot has been handled; any other report of it is a duplicate. */
+	private boolean pickpocketHandled;
 
 	/** Set while a held payload is sent: the metadata captured when it was queued. */
 	private Map<String, Object> sendingMetadata;
@@ -270,6 +287,15 @@ public class LootNotifier extends BaseNotifier {
 	public void onServerNpcLoot(ServerNpcLoot event) {
 		if (!isEnabled()) return;
 
+		// The loot tracker reads pickpockets off an inventory change, so it misses items that
+		// fall to the floor because the inventory is full. The game's own report has them.
+		// Matched on the NPC: a cannon or thrall kill can report loot on the same tick.
+		if (pickpocketSource != null && pickpocketTick == client.getTickCount()
+			&& event.getComposition().getName().equals(pickpocketNpc)) {
+			handlePickpocket(event.getItems(), pickpocketSource);
+			return;
+		}
+
 		// Most NPCs are handled by NpcLootReceived or LootReceived to avoid duplicates
 		var comp = event.getComposition();
 		int npcId = comp.getId();
@@ -281,6 +307,13 @@ public class LootNotifier extends BaseNotifier {
 		}
 
 		handleLootDrop(event.getItems(), comp.getName(), "NPC", npcId);
+	}
+
+	/** Whichever report of a pickpocket arrives first is used: the loot tracker's or the game's. */
+	private void handlePickpocket(Collection<ItemStack> items, String source) {
+		if (pickpocketHandled || items.isEmpty()) return;
+		pickpocketHandled = pickpocketSource != null;
+		handleLootDrop(items, source, "EVENT", null);
 	}
 
 	/**
@@ -348,10 +381,14 @@ public class LootNotifier extends BaseNotifier {
 			return;
 		}
 
-		// Handle EVENT and PICKPOCKET types
+		if (event.getType() == LootRecordType.PICKPOCKET) {
+			handlePickpocket(event.getItems(), event.getName());
+			return;
+		}
+
 		// EVENT type includes: raids (Chambers of Xeric, Theatre of Blood, Tombs of Amascut),
 		// moons (Moons of Peril), barrows chests, gauntlet chests, and other special content
-		if (event.getType() == LootRecordType.EVENT || event.getType() == LootRecordType.PICKPOCKET) {
+		if (event.getType() == LootRecordType.EVENT) {
 			String source = event.getName();
 			// A ToB / ToA chest reopened after an instance change holds a reward already reported
 			if (!raidRewardLedger.record(source, event.getItems())) return;
@@ -374,6 +411,11 @@ public class LootNotifier extends BaseNotifier {
 	 */
 	@Subscribe
 	public void onMenuOptionClicked(MenuOptionClicked event) {
+		if ("Pickpocket".equals(event.getMenuOption())) {
+			NPC npc = event.getMenuEntry().getNpc();
+			if (npc != null) pickpocketNpc = npc.getName();
+			return;
+		}
 		if (!"Drop".equals(event.getMenuOption())) return;
 
 		int itemId = event.getItemId();
@@ -505,6 +547,9 @@ public class LootNotifier extends BaseNotifier {
 		lastInventoryKnown = false;
 		recentRealLootSources.clear();
 		lastLocalDeathTick = -1;
+		pickpocketNpc = null;
+		pickpocketSource = null;
+		pickpocketHandled = false;
 		tickCounter = 0;
 	}
 
@@ -581,6 +626,18 @@ public class LootNotifier extends BaseNotifier {
 		Matcher clogMatcher = COLLECTION_LOG_PATTERN.matcher(message);
 		if (clogMatcher.find()) {
 			recordClogAnnouncement(clogMatcher.group("item"));
+			return;
+		}
+
+		Matcher pickpocket = PICKPOCKET_PATTERN.matcher(message);
+		if (pickpocket.matches()) {
+			pickpocketSource = WordUtils.capitalize(pickpocket.group("target"));
+			// The chat line calls H.A.M. members "man" and "woman"; the loot tracker does not
+			if ("H.A.M. Member".equals(pickpocketNpc) && Set.of("Man", "Woman").contains(pickpocketSource)) {
+				pickpocketSource = pickpocketNpc;
+			}
+			pickpocketTick = client.getTickCount();
+			pickpocketHandled = false;
 			return;
 		}
 

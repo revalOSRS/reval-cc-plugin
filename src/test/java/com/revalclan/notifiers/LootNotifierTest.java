@@ -325,4 +325,85 @@ public class LootNotifierTest {
 		ticks(3);
 		assertEquals(1, ((List<?>) sent.get(0).get("suspectedItems")).size());
 	}
+
+	private void pickpocket(int tick) {
+		pickpocket(tick, "Vallessia von Pitt", "vyre");
+	}
+
+	private void pickpocket(int tick, String npcName, String chatName) {
+		net.runelite.api.NPC npc = mock(net.runelite.api.NPC.class);
+		when(npc.getName()).thenReturn(npcName);
+		net.runelite.api.MenuEntry entry = mock(net.runelite.api.MenuEntry.class);
+		when(entry.getOption()).thenReturn("Pickpocket");
+		when(entry.getNpc()).thenReturn(npc);
+		notifier.onMenuOptionClicked(new net.runelite.api.events.MenuOptionClicked(entry));
+		when(client.getTickCount()).thenReturn(tick);
+		notifier.onGameMessage("You pick the " + chatName + "'s pocket.");
+	}
+
+	private void gameReportsPickpocket() {
+		gameReportsLoot("Vallessia von Pitt");
+	}
+
+	private void gameReportsLoot(String npcName) {
+		net.runelite.api.NPCComposition npc = mock(net.runelite.api.NPCComposition.class);
+		when(npc.getName()).thenReturn(npcName);
+		notifier.onServerNpcLoot(new net.runelite.client.events.ServerNpcLoot(npc, List.of(new ItemStack(13652, 2))));
+	}
+
+	private void trackerReportsPickpocket(ItemStack... items) {
+		notifier.onLootReceived(new LootReceived("Vyre", -1, LootRecordType.PICKPOCKET, List.of(items), 1, null));
+	}
+
+	@Test public void aPickpocketThatFallsToTheFloorIsReported() {
+		pickpocket(100);
+		gameReportsPickpocket(); // Full inventory: the tracker never sees a change
+		ticks(2);
+		assertEquals(1, sent.size());
+		assertEquals("Vyre", sent.get(0).get("source"));
+		assertEquals(2, ((Map<?, ?>) ((List<?>) sent.get(0).get("items")).get(0)).get("quantity"));
+	}
+
+	@Test public void aPickpocketReportedTwiceIsSentOnce() {
+		pickpocket(100);
+		trackerReportsPickpocket(new ItemStack(13652, 2));
+		gameReportsPickpocket();
+		pickpocket(103);
+		gameReportsPickpocket();
+		trackerReportsPickpocket(new ItemStack(13652, 2)); // The tracker stays armed for a later change
+		ticks(2);
+		assertEquals("One per pickpocket, whichever report came first", 2, sent.size());
+	}
+
+	@Test public void anEmptyTrackerReportDoesNotHideTheGamesReport() {
+		pickpocket(100);
+		trackerReportsPickpocket(); // Something was eaten on the same tick
+		gameReportsPickpocket();
+		ticks(2);
+		assertEquals(1, sent.size());
+	}
+
+	@Test public void aKillOnTheSameTickIsNotThePickpocket() {
+		pickpocket(100);
+		gameReportsLoot("Vyrewatch Sentinel");
+		gameReportsPickpocket();
+		ticks(2);
+		assertEquals("The kill is reported by NpcLootReceived instead", 1, sent.size());
+		assertEquals("Vyre", sent.get(0).get("source"));
+	}
+
+	@Test public void hamMembersKeepTheLootTrackersName() {
+		pickpocket(100, "H.A.M. Member", "woman");
+		gameReportsLoot("H.A.M. Member");
+		ticks(2);
+		assertEquals("H.A.M. Member", sent.get(0).get("source"));
+	}
+
+	@Test public void npcLootOnALaterTickIsNotAPickpocket() {
+		pickpocket(100);
+		when(client.getTickCount()).thenReturn(101);
+		gameReportsPickpocket();
+		ticks(2);
+		assertTrue(sent.isEmpty());
+	}
 }
