@@ -5,12 +5,15 @@ import com.revalclan.collectionlog.CollectionLogManager;
 import com.revalclan.collectionlog.GreenlogCounterSnapshot;
 import com.revalclan.util.RaidPartyTracker;
 import com.revalclan.util.RaidRewardLedger;
+import net.runelite.api.GameState;
 import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.NPC;
 import net.runelite.api.events.ActorDeath;
+import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.api.events.ScriptPreFired;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
@@ -40,6 +43,8 @@ public class LootNotifier extends BaseNotifier {
 
 	@Inject
 	private RaidRewardLedger raidRewardLedger;
+
+	private final YamaContractTracker yama = new YamaContractTracker();
 
 	/** Ticks to hold a loot payload before sending (correlation window). */
 	private static final int LOOT_BUFFER_TICKS = 2;
@@ -267,12 +272,29 @@ public class LootNotifier extends BaseNotifier {
 	}
 
 	@Subscribe
+	public void onScriptPreFired(ScriptPreFired event) {
+		yama.onScript(event);
+	}
+
+	@Subscribe
+	public void onGameStateChanged(GameStateChanged event) {
+		GameState state = event.getGameState();
+		if (state == GameState.LOADING) {
+			yama.onSceneLoad();
+		} else if (state == GameState.HOPPING || state == GameState.CONNECTION_LOST) {
+			yama.reset();
+		}
+	}
+
+	@Subscribe
 	public void onServerNpcLoot(ServerNpcLoot event) {
+		var comp = event.getComposition();
+		int npcId = comp.getId();
+		// Even a filtered or disabled drop separates this fight from the next.
+		if (npcId == NpcID.YAMA) yama.onLoot();
 		if (!isEnabled()) return;
 
 		// Most NPCs are handled by NpcLootReceived or LootReceived to avoid duplicates
-		var comp = event.getComposition();
-		int npcId = comp.getId();
 
 		// Only handle Yama, Hespori, Mad Angel, sailing sea creatures, and Hallowed Sepulchre
 		if (npcId != NpcID.YAMA && npcId != NpcID.HESPORI && !MAD_ANGEL_IDS.contains(npcId)
@@ -490,11 +512,13 @@ public class LootNotifier extends BaseNotifier {
 	public void onActorDeath(ActorDeath event) {
 		if (event.getActor() == client.getLocalPlayer()) {
 			lastLocalDeathTick = tickCounter;
+			yama.reset();
 		}
 	}
 
 	/** Forget everything tied to the session that just ended. */
 	public void reset() {
+		yama.reset();
 		pendingLoot.clear();
 		recentClogItems.clear();
 		lastClogAnnouncement.clear();
@@ -732,6 +756,7 @@ public class LootNotifier extends BaseNotifier {
 	 */
 	public void onGameTick() {
 		tickCounter++;
+		yama.onTick(client);
 
 		if (!pendingLoot.isEmpty()) {
 			Iterator<PendingLoot> it = pendingLoot.iterator();
@@ -838,6 +863,10 @@ public class LootNotifier extends BaseNotifier {
 		lootData.put("sourceType", sourceType);
 		if (sourceId != null) {
 			lootData.put("sourceId", sourceId);
+			if (sourceId == NpcID.YAMA) {
+				Integer contract = yama.forLoot();
+				if (contract != null) lootData.put("yamaContractId", contract);
+			}
 		}
 		lootData.put("totalGEValue", totalGEValue);
 		lootData.put("totalHAValue", totalHAValue);

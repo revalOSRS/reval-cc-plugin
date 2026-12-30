@@ -9,7 +9,19 @@ import com.revalclan.util.RaidPartyTracker;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import net.runelite.api.GameState;
 import net.runelite.api.ItemComposition;
+import net.runelite.api.NPCComposition;
+import net.runelite.api.ScriptEvent;
+import net.runelite.api.events.ActorDeath;
+import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.ScriptPreFired;
+import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.ItemID;
+import net.runelite.api.gameval.NpcID;
+import net.runelite.api.gameval.VarbitID;
+import net.runelite.api.widgets.Widget;
+import net.runelite.client.events.ServerNpcLoot;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.ItemStack;
 import net.runelite.client.plugins.loottracker.LootReceived;
@@ -60,6 +72,170 @@ public class LootNotifierTest {
 		when(event.getItems()).thenReturn(List.of(new ItemStack(13652, 1)));
 		when(raidRewardLedger.record(eq(source), anyCollection())).thenReturn(true);
 		notifier.onLootReceived(event);
+	}
+
+	private void serverLoot(int npcId, String source, int itemId) {
+		NPCComposition npc = mock(NPCComposition.class);
+		when(npc.getId()).thenReturn(npcId);
+		when(npc.getName()).thenReturn(source);
+		notifier.onServerNpcLoot(new ServerNpcLoot(npc, List.of(new ItemStack(itemId, 1))));
+	}
+
+	private void contract(int id) {
+		ScriptPreFired event = new ScriptPreFired(7879);
+		ScriptEvent input = mock(ScriptEvent.class);
+		when(input.getArguments()).thenReturn(new Object[] {7879, id, 56228});
+		event.setScriptEvent(input);
+		notifier.onScriptPreFired(event);
+	}
+
+	private void throne(int state) {
+		when(client.getVarbitValue(VarbitID.YAMA_THRONE_STATE)).thenReturn(state);
+		ticks(1);
+	}
+
+	private void oathplate() {
+		serverLoot(NpcID.YAMA, "Yama", ItemID.OATHPLATE_HELM);
+	}
+
+	@Test public void yamaKeepsTheContractAtDropTimeEvenIfTheNextFightStartsBeforeSend() {
+		throne(0);
+		contract(ItemID.YAMA_ARMOUR_CONTRACT);
+		ticks(5);
+		throne(1);
+		ticks(300);
+		throne(0);
+		oathplate();
+		contract(ItemID.YAMA_HORN_CONTRACT);
+		throne(1);
+		serverLoot(NpcID.YAMA, "Yama", ItemID.SOULFLAME_HORN);
+		ticks(2);
+		assertEquals(30825, sent.get(0).get("yamaContractId"));
+		assertEquals(30837, sent.get(1).get("yamaContractId"));
+	}
+
+	@Test public void previousContractDoesNotLeakToAnotherBossOrAnOrdinaryYamaKill() {
+		throne(0);
+		throne(1);
+		contract(ItemID.YAMA_ARMOUR_CONTRACT);
+		serverLoot(NpcID.HESPORI, "Hespori", 13652);
+		oathplate();
+		throne(0);
+		throne(1);
+		oathplate();
+		ticks(2);
+		assertFalse(sent.get(0).containsKey("yamaContractId"));
+		assertEquals(30825, sent.get(1).get("yamaContractId"));
+		assertEquals(0, sent.get(2).get("yamaContractId"));
+	}
+
+	@Test public void partialOrUnrecognisedFightsStayUnknown() {
+		throne(1);
+		oathplate();
+		throne(0);
+		contract(ItemID.OATHPLATE_HELM);
+		throne(1);
+		oathplate();
+		ticks(2);
+		assertEquals(2, sent.size());
+		for (var payload : sent) assertFalse(payload.containsKey("yamaContractId"));
+	}
+
+	@Test public void abandonedSetupAndExpiredLootCannotCarryAContractForward() {
+		throne(0);
+		contract(ItemID.YAMA_ARMOUR_CONTRACT);
+		ticks(30);
+		throne(1);
+		oathplate();
+		throne(0);
+		contract(ItemID.YAMA_ARMOUR_CONTRACT);
+		throne(1);
+		throne(0);
+		ticks(12);
+		oathplate();
+		ticks(2);
+		assertFalse(sent.get(0).containsKey("yamaContractId"));
+		assertFalse(sent.get(1).containsKey("yamaContractId"));
+	}
+
+	@Test public void sceneLoadDuringSetupDoesNotTurnALostContractIntoANormalKill() {
+		throne(0);
+		contract(ItemID.YAMA_ARMOUR_CONTRACT);
+		GameStateChanged changed = new GameStateChanged();
+		changed.setGameState(GameState.LOADING);
+		notifier.onGameStateChanged(changed);
+		throne(0);
+		throne(1);
+		oathplate();
+		throne(0);
+		throne(1);
+		oathplate();
+		ticks(2);
+		assertFalse(sent.get(0).containsKey("yamaContractId"));
+		assertEquals(0, sent.get(1).get("yamaContractId"));
+	}
+
+	@Test public void briefThroneResetKeepsTheContractUntilEvenAFilteredRewardEndsTheFight() {
+		throne(0);
+		contract(ItemID.YAMA_ARMOUR_CONTRACT);
+		throne(1);
+		throne(0);
+		throne(1);
+		oathplate();
+		throne(0);
+		contract(ItemID.YAMA_SHARD_CONTRACT);
+		throne(1);
+		serverLoot(NpcID.YAMA, "Yama", ItemID.COINS);
+		throne(0);
+		throne(1);
+		oathplate();
+		ticks(2);
+		assertEquals(2, sent.size());
+		assertEquals(30825, sent.get(0).get("yamaContractId"));
+		assertEquals(0, sent.get(1).get("yamaContractId"));
+	}
+
+	@Test public void activeContractHudCanIdentifyAMissedSetup() {
+		Widget label = mock(Widget.class);
+		when(client.getWidget(InterfaceID.YamaContractFight.CONTRACT_NAME)).thenReturn(label);
+		when(label.getText()).thenReturn("Oathplate Ac.", "Unknown");
+		ItemComposition armour = mock(ItemComposition.class);
+		when(client.getItemDefinition(ItemID.YAMA_ARMOUR_CONTRACT)).thenReturn(armour);
+		when(armour.getStringValue(2264)).thenReturn("Oathplate Ac.");
+		throne(1);
+		oathplate();
+		throne(0);
+		throne(1);
+		oathplate();
+		ticks(2);
+		assertEquals(30825, sent.get(0).get("yamaContractId"));
+		assertFalse(sent.get(1).containsKey("yamaContractId"));
+	}
+
+	@Test public void deathSessionResetAndInterruptedFightsDiscardYamaEvidence() {
+		for (GameState state : List.of(GameState.HOPPING, GameState.CONNECTION_LOST, GameState.LOADING)) {
+			throne(0);
+			throne(1);
+			contract(ItemID.YAMA_ARMOUR_CONTRACT);
+			GameStateChanged changed = new GameStateChanged();
+			changed.setGameState(state);
+			notifier.onGameStateChanged(changed);
+			oathplate();
+			ticks(2);
+		}
+		throne(0);
+		throne(1);
+		contract(ItemID.YAMA_ARMOUR_CONTRACT);
+		asLocalPlayer("Player");
+		notifier.onActorDeath(new ActorDeath(client.getLocalPlayer()));
+		oathplate();
+		ticks(2);
+		contract(ItemID.YAMA_ARMOUR_CONTRACT);
+		notifier.reset();
+		oathplate();
+		ticks(2);
+		assertEquals(5, sent.size());
+		for (var payload : sent) assertFalse(payload.containsKey("yamaContractId"));
 	}
 
 	private void announce() {
