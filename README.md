@@ -18,6 +18,16 @@ the panel and toolbar icon immediately and keeps the selected sidebar tab.
 For a local preview, start the development client with the JVM property
 `-Dreval.season=christmas` or `none`.
 
+### Yama contracts
+
+Yama loot includes `yamaContractId` when the fight was observed. A positive
+value is the active contract's item ID (30825 for Oathplate Acquisition).
+Zero means this client saw the fight begin and detected no contract.
+Missing means unknown. A contract can also yield random loot, so the ID
+alone cannot identify a guaranteed item. Carrying or reading a contract
+does not count. Verify duo partners and pizza practice fights in game
+before interpreting a zero as proof of a standard kill.
+
 ### Raid size and difficulty
 
 Raid completion and reward events include a `raid` snapshot: native party size,
