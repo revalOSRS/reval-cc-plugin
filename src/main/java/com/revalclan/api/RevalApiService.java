@@ -19,6 +19,7 @@ import com.revalclan.api.diaries.DiariesResponse;
 import com.revalclan.api.events.ActiveTeamsResponse;
 import com.revalclan.api.events.EventsResponse;
 import com.revalclan.api.events.RegistrationResponse;
+import com.revalclan.api.events.MySignUpsResponse;
 import com.revalclan.api.points.PointsResponse;
 import com.revalclan.api.common.ApiEnvelope;
 import com.revalclan.api.common.PublicApiResponse;
@@ -205,10 +206,31 @@ public class RevalApiService {
         post(ApiEndpoints.tileClaims(eventId), gson.toJson(body), TileClaimsResponse.class, onSuccess, onError);
     }
 
-    public void registerForEvent(String eventId, long accountHash,
+    /** Signs up; flag ('green' | 'yellow' | 'red') and note are optional and only kept for draft events. */
+    public void registerForEvent(String eventId, long accountHash, String flag, String note,
                                  Consumer<RegistrationResponse> onSuccess, Consumer<Exception> onError) {
-        post(ApiEndpoints.eventRegister(eventId), "{\"accountHash\":\"" + accountHash + "\"}", 
+        post(ApiEndpoints.eventRegister(eventId), gson.toJson(flagBody(accountHash, flag, note)),
             RegistrationResponse.class, onSuccess, onError);
+    }
+
+    /** Sets, changes or (flag null) clears the account's own draft flag and note. */
+    public void setRegistrationFlag(String eventId, long accountHash, String flag, String note,
+                                    Consumer<RegistrationResponse> onSuccess, Consumer<Exception> onError) {
+        post(ApiEndpoints.eventRegister(eventId) + "/flag", gson.toJson(flagBody(accountHash, flag, note)),
+            RegistrationResponse.class, onSuccess, onError);
+    }
+
+    /** The account's own sign-ups (with flags) and requirement checks; the public list leaves both out. */
+    public void fetchMySignUps(long accountHash, Consumer<MySignUpsResponse> onSuccess, Consumer<Exception> onError) {
+        get(ApiEndpoints.EVENTS + "/me?accountHash=" + accountHash, MySignUpsResponse.class, onSuccess, onError);
+    }
+
+    private static Map<String, Object> flagBody(long accountHash, String flag, String note) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("accountHash", String.valueOf(accountHash));
+        body.put("flag", flag);
+        body.put("note", flag == null || note == null || note.isEmpty() ? null : note);
+        return body;
     }
 
     public void cancelEventRegistration(String eventId, long accountHash,

@@ -11,7 +11,6 @@ import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
-import java.util.function.BiConsumer;
 
 public class EventCard extends JPanel {
 	private final EventsResponse.EventSummary event;
@@ -25,17 +24,17 @@ public class EventCard extends JPanel {
 	 *               event's detail view (boards for Leagues Bingo)
 	 */
 	public EventCard(EventsResponse.EventSummary event, boolean isActive, String currentPlayerName,
-					 BiConsumer<String, Boolean> onRegisterAction, Runnable onOpen) {
+					 SignUpSection.Actions signUpActions, Runnable onOpen) {
 		this.event = event;
 		this.isActive = isActive;
-		this.registrationStatus = findRegistrationStatus(currentPlayerName);
+		this.registrationStatus = event.isMineLoaded() ? event.getMyStatus() : findRegistrationStatus(currentPlayerName);
 		this.openable = onOpen != null;
 
 		setLayout(new BorderLayout());
 		setOpaque(false);
 		setBorder(new EmptyBorder(0, 0, 12, 0));
 
-		buildCard(onRegisterAction);
+		buildCard(signUpActions);
 
 		addMouseListener(new MouseAdapter() {
 			public void mouseEntered(MouseEvent e) { isHovered = true; repaint(); }
@@ -62,7 +61,7 @@ public class EventCard extends JPanel {
 		return isActive ? UIConstants.ACCENT_GREEN : UIConstants.ACCENT_BLUE;
 	}
 
-	private void buildCard(BiConsumer<String, Boolean> onRegisterAction) {
+	private void buildCard(SignUpSection.Actions signUpActions) {
 		JPanel card = new JPanel() {
 			@Override
 			protected void paintComponent(Graphics g) {
@@ -90,7 +89,7 @@ public class EventCard extends JPanel {
 		card.add(buildContent());
 
 		if (!isActive) {
-			card.add(buildFooter(onRegisterAction));
+			card.add(new SignUpSection(event, registrationStatus, signUpActions));
 		}
 
 		if (openable) {
@@ -151,6 +150,20 @@ public class EventCard extends JPanel {
 		dates.setBorder(new EmptyBorder(4, 0, 0, 0));
 		content.add(dates);
 
+		// Once signed up, the sign-up section shows the buy-in as paid / to pay instead
+		boolean signedUp = "pending".equalsIgnoreCase(registrationStatus) || "registered".equalsIgnoreCase(registrationStatus);
+		if (!signedUp && event.getBuyInGp() != null && event.getBuyInGp() > 0) {
+			JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+			chips.setOpaque(false);
+			chips.setAlignmentX(Component.LEFT_ALIGNMENT);
+			chips.setBorder(new EmptyBorder(8, 0, 0, 0));
+			JLabel buyIn = createBadge(com.revalclan.util.NumberFmt.compact(event.getBuyInGp()) + " gp buy-in", UIConstants.ACCENT_GOLD);
+			buyIn.setToolTipText("Paid to the Owner or a Deputy owner only");
+			chips.add(buyIn);
+			chips.setMaximumSize(new Dimension(Integer.MAX_VALUE, chips.getPreferredSize().height));
+			content.add(chips);
+		}
+
 		return content;
 	}
 
@@ -163,35 +176,6 @@ public class EventCard extends JPanel {
 
 		hint.add(Labels.small("View boards  >", getAccentColor()));
 		return hint;
-	}
-
-	private JPanel buildFooter(BiConsumer<String, Boolean> onRegisterAction) {
-		JPanel footer = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
-		footer.setOpaque(false);
-		footer.setAlignmentX(Component.LEFT_ALIGNMENT);
-		footer.setBorder(new EmptyBorder(12, 0, 0, 0));
-		footer.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
-
-		// A null status (not registered) falls through to "Register".
-		JButton btn;
-		if ("pending".equalsIgnoreCase(registrationStatus)) {
-			btn = createButton("Pending", UIConstants.ACCENT_GOLD);
-			btn.setToolTipText("Click to withdraw. Awaiting approval.");
-			btn.addActionListener(e -> { if (onRegisterAction != null) onRegisterAction.accept(event.getId(), false); });
-		} else if ("registered".equalsIgnoreCase(registrationStatus)) {
-			btn = createButton("Registered", UIConstants.ACCENT_GREEN);
-			btn.setToolTipText("Click to withdraw registration.");
-			btn.addActionListener(e -> { if (onRegisterAction != null) onRegisterAction.accept(event.getId(), false); });
-		} else if ("withdrawn".equalsIgnoreCase(registrationStatus)) {
-			btn = createButton("Withdrawn", UIConstants.TEXT_MUTED);
-			btn.setEnabled(false);
-		} else {
-			btn = createButton("Register", UIConstants.ACCENT_BLUE);
-			btn.addActionListener(e -> { if (onRegisterAction != null) onRegisterAction.accept(event.getId(), true); });
-		}
-
-		footer.add(btn);
-		return footer;
 	}
 
 	private JLabel createBadge(String text, Color color) {
@@ -207,11 +191,5 @@ public class EventCard extends JPanel {
 		badge.setBorder(new EmptyBorder(3, 8, 3, 8));
 		badge.setOpaque(false);
 		return badge;
-	}
-
-	private JButton createButton(String text, Color color) {
-		JButton btn = new AccentButton(text, color);
-		btn.setPreferredSize(new Dimension(110, 28));
-		return btn;
 	}
 }
